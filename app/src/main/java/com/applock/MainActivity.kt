@@ -510,9 +510,18 @@ class MainActivity : Activity() {
             setPadding(24, 16, 24, 16)
         }
 
+        val now = System.currentTimeMillis()
+        val activePenaltyPackages = AppLockPrefs.getPenaltyEntries(this)
+            .filter { it.penaltyUntil > now }
+            .map { it.packageName }
+            .toSet()
+
         installedApps.forEach { info ->
             val name = info.loadLabel(packageManager).toString()
             val pkg = info.activityInfo.packageName
+
+            val alreadyLocked = AppLockPrefs.getLockedApp(this, pkg) != null
+            val inPenalty = pkg in activePenaltyPackages
 
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -525,21 +534,46 @@ class MainActivity : Activity() {
                 )
                 lp.setMargins(0, 0, 0, 10)
                 layoutParams = lp
-                setOnClickListener { showConfigApp(pkg, name, onDone) }
+                setOnClickListener {
+                    if (!inPenalty) showConfigApp(pkg, name, onDone)
+                    // Se está em punição, ignora o toque
+                }
             }
             row.addView(TextView(this).apply {
                 text = name
                 textSize = 15f
-                setTextColor(cText)
+                setTextColor(if (inPenalty) cSubtext else cText)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            val alreadyLocked = AppLockPrefs.getLockedApp(this, pkg) != null
+            // Sub-texto de punição ativa
+            if (inPenalty) {
+                val penalty = AppLockPrefs.getPenaltyEntry(this, pkg)
+                val remaining = if (penalty != null)
+                    TimeUnit.MILLISECONDS.toMinutes(penalty.penaltyUntil - now) else 0
+                val sub = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+                sub.addView(TextView(this).apply { text = name; textSize = 15f; setTextColor(cSubtext)
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD })
+                sub.addView(TextView(this).apply { text = "Punição — ${remaining}min restantes"
+                    textSize = 11f; setTextColor(Color.parseColor("#FF9800")) })
+                // Remove o TextView de nome já adicionado acima e substitui pelo sub
+                row.removeAllViews()
+                row.addView(sub)
+            }
             row.addView(TextView(this).apply {
-                text = if (alreadyLocked) "✓" else "›"
+                text = when {
+                    inPenalty -> "⏳"
+                    alreadyLocked -> "✓"
+                    else -> "›"
+                }
                 textSize = 20f
-                setTextColor(if (alreadyLocked) cPrimary else cSubtext)
+                setTextColor(when {
+                    inPenalty -> Color.parseColor("#FF9800")
+                    alreadyLocked -> cPrimary
+                    else -> cSubtext
+                })
             })
-            if (alreadyLocked) row.alpha = 0.5f
+            if (alreadyLocked || inPenalty) row.alpha = 0.5f
             list.addView(row)
         }
 
@@ -753,8 +787,12 @@ class MainActivity : Activity() {
 
     override fun onBackPressed() {
         // Não permite voltar na tela de PIN — minimiza o app
-        if (!unlocked) moveTaskToBack(true)
-        else super.onBackPressed()
+        if (!unlocked) {
+            moveTaskToBack(true)
+        } else {
+            // Nas sub-telas (adicionar, config app, configurações), volta pra tela principal
+            showMain()
+        }
     }
 
     companion object
