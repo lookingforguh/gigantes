@@ -9,21 +9,27 @@ data class LockedApp(
     val packageName: String,
     val appName: String,
     val blockType: BlockType = BlockType.TOTAL,
-    val dailyLimitMinutes: Int = 0,       // 0 = bloqueio total
-    val usedTodayMinutes: Int = 0,
-    val penaltyUntil: Long = 0L,          // timestamp até quando está em punição
-    val lastUnlockedAt: Long = 0L         // última vez que foi desbloqueado
+    val dailyLimitMinutes: Int = 0,
+    val usedTodayMinutes: Int = 0
+)
+
+// App removido da lista mas ainda em punição
+data class PenaltyEntry(
+    val packageName: String,
+    val appName: String,
+    val penaltyUntil: Long   // timestamp millis
 )
 
 enum class BlockType {
-    TOTAL,       // nunca abre
-    TIME_LIMIT   // abre até bater o limite diário
+    TOTAL,
+    TIME_LIMIT
 }
 
 object AppLockPrefs {
     private const val PREFS_NAME = "applock_prefs"
     private const val KEY_PIN = "pin"
     private const val KEY_LOCKED_APPS = "locked_apps"
+    private const val KEY_PENALTY_ENTRIES = "penalty_entries"
     private const val KEY_PENALTY_HOURS = "penalty_hours"
     private const val KEY_LAST_RESET_DAY = "last_reset_day"
 
@@ -35,10 +41,7 @@ object AppLockPrefs {
     // ── PIN ──────────────────────────────────────────────────────────────────
 
     fun getPin(ctx: Context): String = prefs(ctx).getString(KEY_PIN, "") ?: ""
-
-    fun setPin(ctx: Context, pin: String) =
-        prefs(ctx).edit().putString(KEY_PIN, pin).apply()
-
+    fun setPin(ctx: Context, pin: String) = prefs(ctx).edit().putString(KEY_PIN, pin).apply()
     fun hasPin(ctx: Context): Boolean = getPin(ctx).isNotEmpty()
 
     // ── Apps bloqueados ───────────────────────────────────────────────────────
@@ -63,62 +66,80 @@ object AppLockPrefs {
         saveLockedApps(ctx, apps)
     }
 
+    // Ao remover, registra punição ativa separadamente
     fun removeLockedApp(ctx: Context, packageName: String) {
+        val app = getLockedApp(ctx, packageName) ?: return
+        val penaltyMs = getPenaltyHours(ctx) * 60 * 60 * 1000L
+        addPenaltyEntry(ctx, PenaltyEntry(
+            packageName = packageName,
+            appName = app.appName,
+            penaltyUntil = System.currentTimeMillis() + penaltyMs
+        ))
         val apps = getLockedApps(ctx).filter { it.packageName != packageName }
         saveLockedApps(ctx, apps)
     }
 
+    // ── Punições ativas (apps removidos em período de bloqueio) ───────────────
+
+    fun getPenaltyEntries(ctx: Context): MutableList<PenaltyEntry> {
+        val json = prefs(ctx).getString(KEY_PENALTY_ENTRIES, null) ?: return mutableListOf()
+        val type = object : TypeToken<MutableList<PenaltyEntry>>() {}.type
+        return gson.fromJson(json, type) ?: mutableListOf()
+    }
+
+    private fun savePenaltyEntries(ctx: Context, entries: List<PenaltyEntry>) {
+        prefs(ctx).edit().putString(KEY_PENALTY_ENTRIES, gson.toJson(entries)).apply()
+    }
+
+    private fun addPenaltyEntry(ctx: Context, entry: PenaltyEntry) {
+        val entries = getPenaltyEntries(ctx)
+        val idx = entries.indexOfFirst { it.packageName == entry.packageName }
+        if (idx >= 0) entries[idx] = entry else entries.add(entry)
+        savePenaltyEntries(ctx, entries)
+    }
+
+    fun clearExpiredPenalties(ctx: Context) {
+        val now = System.currentTimeMillis()
+        val entries = getPenaltyEntries(ctx).filter { it.penaltyUntil > now }
+        savePenaltyEntries(ctx, entries)
+    }
+
+    fun getPenaltyEntry(ctx: Context, packageName: String): PenaltyEntry? =
+        getPenaltyEntries(ctx).find { it.packageName == packageName }
+
     // ── Penalidade ────────────────────────────────────────────────────────────
 
-    fun getPenaltyHours(ctx: Context): Int =
-        prefs(ctx).getInt(KEY_PENALTY_HOURS, 2)
-
-    fun setPenaltyHours(ctx: Context, h: Int) =
-        prefs(ctx).edit().putInt(KEY_PENALTY_HOURS, h).apply()
+    fun getPenaltyHours(ctx: Context): Int = prefs(ctx).getInt(KEY_PENALTY_HOURS, 2)
+    fun setPenaltyHours(ctx: Context, h: Int) = prefs(ctx).edit().putInt(KEY_PENALTY_HOURS, h).apply()
 
     // ── Reset diário ──────────────────────────────────────────────────────────
 
-    fun getLastResetDay(ctx: Context): String =
-        prefs(ctx).getString(KEY_LAST_RESET_DAY, "") ?: ""
-
-    fun setLastResetDay(ctx: Context, day: String) =
-        prefs(ctx).edit().putString(KEY_LAST_RESET_DAY, day).apply()
+    fun getLastResetDay(ctx: Context): String = prefs(ctx).getString(KEY_LAST_RESET_DAY, "") ?: ""
+    fun setLastResetDay(ctx: Context, day: String) = prefs(ctx).edit().putString(KEY_LAST_RESET_DAY, day).apply()
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     fun isLocked(ctx: Context, packageName: String): Boolean {
-        val app = getLockedApp(ctx, packageName) ?: return false
         val now = System.currentTimeMillis()
+        // Verifica punição ativa (app foi removido mas ainda está em bloqueio)
+        val penalty = getPenaltyEntry(ctx, packageName)
+        if (penalty != null && penalty.penaltyUntil > now) return true
 
-        // em período de punição?
-        if (app.penaltyUntil > now) return true
-
+        val app = getLockedApp(ctx, packageName) ?: return false
         return when (app.blockType) {
             BlockType.TOTAL -> true
             BlockType.TIME_LIMIT -> app.usedTodayMinutes >= app.dailyLimitMinutes
         }
     }
 
-    // Registra desbloqueio e inicia punição (reseta se já estava em punição)
-    fun registerUnlock(ctx: Context, packageName: String) {
-        val app = getLockedApp(ctx, packageName) ?: return
-        val penaltyMs = getPenaltyHours(ctx) * 60 * 60 * 1000L
-        val now = System.currentTimeMillis()
-        updateLockedApp(ctx, app.copy(
-            penaltyUntil = now + penaltyMs,
-            lastUnlockedAt = now
-        ))
-    }
-
-    // Adiciona minutos de uso hoje
     fun addUsageMinutes(ctx: Context, packageName: String, minutes: Int) {
         val app = getLockedApp(ctx, packageName) ?: return
         updateLockedApp(ctx, app.copy(usedTodayMinutes = app.usedTodayMinutes + minutes))
     }
 
-    // Reseta uso diário de todos os apps (chamado à meia-noite)
     fun resetDailyUsage(ctx: Context) {
         val apps = getLockedApps(ctx).map { it.copy(usedTodayMinutes = 0) }
         saveLockedApps(ctx, apps)
+        clearExpiredPenalties(ctx)
     }
 }

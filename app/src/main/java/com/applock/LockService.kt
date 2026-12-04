@@ -16,10 +16,10 @@ import java.util.*
 class LockService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val checkInterval = 500L // verifica a cada 500ms
+    private val checkInterval = 500L
     private var lastForegroundApp = ""
     private var lastUsageCheckTime = 0L
-    private val usageCheckInterval = 60_000L // adiciona uso a cada 1 min
+    private val usageCheckInterval = 60_000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -42,20 +42,15 @@ class LockService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int =
-        START_STICKY
-
-    // ── Verifica app em foreground ────────────────────────────────────────────
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
 
     private fun checkForegroundApp() {
         val current = getForegroundApp() ?: return
-        if (current == packageName) return // ignora o próprio app
+        if (current == packageName) return
 
         val now = System.currentTimeMillis()
 
-        // Adiciona uso ao app atual a cada minuto
-        if (current == lastForegroundApp &&
-            now - lastUsageCheckTime >= usageCheckInterval) {
+        if (current == lastForegroundApp && now - lastUsageCheckTime >= usageCheckInterval) {
             AppLockPrefs.addUsageMinutes(this, current, 1)
             lastUsageCheckTime = now
         }
@@ -65,7 +60,6 @@ class LockService : Service() {
             lastUsageCheckTime = now
         }
 
-        // Verifica se deve bloquear
         if (AppLockPrefs.isLocked(this, current)) {
             showLockScreen(current)
         }
@@ -74,11 +68,7 @@ class LockService : Service() {
     private fun getForegroundApp(): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val stats = usm.queryUsageStats(
-            UsageStatsManager.INTERVAL_DAILY,
-            now - 10_000,
-            now
-        )
+        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 10_000, now)
         return stats?.maxByOrNull { it.lastTimeUsed }?.packageName
     }
 
@@ -92,30 +82,22 @@ class LockService : Service() {
         startActivity(intent)
     }
 
-    // ── Reset diário à meia-noite ─────────────────────────────────────────────
-
     private fun checkDailyReset() {
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-        val lastReset = AppLockPrefs.getLastResetDay(this)
-        if (lastReset != today) {
+        if (AppLockPrefs.getLastResetDay(this) != today) {
             AppLockPrefs.resetDailyUsage(this)
             AppLockPrefs.setLastResetDay(this, today)
         }
     }
 
-    // ── Notificação foreground ────────────────────────────────────────────────
-
     private fun buildNotification(): Notification {
-        val channelId = "applock_service"
+        val channelId = "tbe_service"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                channelId, "AppLocker ativo",
-                NotificationManager.IMPORTANCE_MIN
-            )
+            val channel = NotificationChannel(channelId, "TBE ativo", NotificationManager.IMPORTANCE_MIN)
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         return NotificationCompat.Builder(this, channelId)
-            .setContentTitle("AppLocker")
+            .setContentTitle("TBE")
             .setContentText("Proteção ativa")
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setPriority(NotificationCompat.PRIORITY_MIN)

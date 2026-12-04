@@ -4,8 +4,10 @@ import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.app.AppOpsManager
 import android.content.*
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -19,8 +21,19 @@ class MainActivity : Activity() {
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private val adminComponent by lazy { ComponentName(this, AdminReceiver::class.java) }
 
+    // ── Cores ──────────────────────────────────────────────────────────────────
+    private val cBg       = Color.parseColor("#0F0F0F")
+    private val cSurface  = Color.parseColor("#1A1A1A")
+    private val cCard     = Color.parseColor("#222222")
+    private val cPrimary  = Color.parseColor("#4CAF50")
+    private val cDanger   = Color.parseColor("#EF5350")
+    private val cText     = Color.parseColor("#FFFFFF")
+    private val cSubtext  = Color.parseColor("#888888")
+    private val cBorder   = Color.parseColor("#333333")
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = cBg
         checkPermissions()
     }
 
@@ -29,7 +42,7 @@ class MainActivity : Activity() {
     private fun checkPermissions() {
         when {
             !AppLockPrefs.hasPin(this) -> showSetPin()
-            !hasUsageStatsPermission() -> askUsageStats()
+            !hasUsageStatsPermission()  -> askUsageStats()
             !Settings.canDrawOverlays(this) -> askOverlay()
             !dpm.isAdminActive(adminComponent) -> askDeviceAdmin()
             else -> showMain()
@@ -40,8 +53,7 @@ class MainActivity : Activity() {
         val ops = getSystemService(APP_OPS_SERVICE) as AppOpsManager
         val mode = ops.checkOpNoThrow(
             AppOpsManager.OPSTR_GET_USAGE_STATS,
-            android.os.Process.myUid(),
-            packageName
+            android.os.Process.myUid(), packageName
         )
         return mode == AppOpsManager.MODE_ALLOWED
     }
@@ -59,23 +71,18 @@ class MainActivity : Activity() {
     private fun askDeviceAdmin() {
         val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-            putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Necessário para dificultar a desinstalação do AppLocker.")
+            putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Necessário para dificultar a desinstalação do TBE.")
         }
         startActivityForResult(intent, REQ_ADMIN)
     }
 
     override fun onResume() {
         super.onResume()
-        // Verifica de novo ao voltar (usuário pode ter dado permissão)
         if (AppLockPrefs.hasPin(this) &&
             hasUsageStatsPermission() &&
             Settings.canDrawOverlays(this)) {
-            if (!dpm.isAdminActive(adminComponent)) {
-                askDeviceAdmin()
-            } else {
-                showMain()
-            }
+            if (!dpm.isAdminActive(adminComponent)) askDeviceAdmin()
+            else showMain()
         }
     }
 
@@ -86,11 +93,9 @@ class MainActivity : Activity() {
 
     // ── Tela: definir PIN ─────────────────────────────────────────────────────
 
-    private fun showSetPin() {
-        setContentView(buildPinScreen(isSetup = true))
-    }
+    private fun showSetPin() { setContentView(buildPinScreen()) }
 
-    private fun buildPinScreen(isSetup: Boolean): View {
+    private fun buildPinScreen(): View {
         var entered = StringBuilder()
         lateinit var dots: List<TextView>
         lateinit var status: TextView
@@ -98,27 +103,36 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(48, 100, 48, 48)
-            setBackgroundColor(0xFF1A1A1A.toInt())
+            setPadding(48, 80, 48, 48)
+            setBackgroundColor(cBg)
         }
 
         root.addView(TextView(this).apply {
-            text = if (isSetup) "Crie sua senha" else "Digite a senha"
-            textSize = 20f
-            setTextColor(0xFFFFFFFF.toInt())
+            text = "TBE"
+            textSize = 28f
+            setTextColor(cPrimary)
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        root.addView(spacer(8))
+        root.addView(TextView(this).apply {
+            text = "Crie sua senha"
+            textSize = 16f
+            setTextColor(cText)
             gravity = Gravity.CENTER
         })
-        root.addView(spacer(16))
+        root.addView(spacer(8))
 
         status = TextView(this).apply {
-            text = if (isSetup) "Mínimo 4 dígitos — pressione ✓ para confirmar" else ""
-            textSize = 13f
-            setTextColor(0xFFAAAAAA.toInt())
+            text = "Mínimo 4 dígitos — pressione ✓ para confirmar"
+            textSize = 12f
+            setTextColor(cSubtext)
             gravity = Gravity.CENTER
         }
         root.addView(status)
-        root.addView(spacer(24))
+        root.addView(spacer(32))
 
+        // Bolinhas
         val dotsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -126,8 +140,8 @@ class MainActivity : Activity() {
         val dotList = mutableListOf<TextView>()
         repeat(6) {
             val d = TextView(this).apply {
-                text = "○"; textSize = 24f
-                setTextColor(0xFF555555.toInt()); setPadding(10,0,10,0)
+                text = "○"; textSize = 22f
+                setTextColor(cBorder); setPadding(12, 0, 12, 0)
             }
             dotList.add(d); dotsRow.addView(d)
         }
@@ -137,44 +151,45 @@ class MainActivity : Activity() {
 
         fun updateDots() = dots.forEachIndexed { i, d ->
             d.text = if (i < entered.length) "●" else "○"
-            d.setTextColor(if (i < entered.length) 0xFFFFFFFF.toInt() else 0xFF555555.toInt())
+            d.setTextColor(if (i < entered.length) cPrimary else cBorder)
         }
 
+        // Numpad
         val numpad = GridLayout(this).apply { columnCount = 3; rowCount = 4 }
-        val keys = listOf("1","2","3","4","5","6","7","8","9","✓","0","⌫")
-        keys.forEachIndexed { i, k ->
-            val btn = Button(this).apply {
-                text = k; textSize = 20f
-                setTextColor(0xFFFFFFFF.toInt())
-                setBackgroundColor(when(k) {
-                    "✓" -> 0xFF4CAF50.toInt()
-                    "" -> 0x00000000.toInt()
-                    else -> 0xFF222222.toInt()
-                })
+        listOf("1","2","3","4","5","6","7","8","9","✓","0","⌫").forEachIndexed { i, k ->
+            numpad.addView(Button(this).apply {
+                text = k; textSize = 22f
+                setTextColor(if (k == "✓") Color.WHITE else cText)
+                background = roundedBg(
+                    when (k) {
+                        "✓" -> cPrimary
+                        "⌫" -> Color.parseColor("#2A2A2A")
+                        else -> cCard
+                    }, 16f
+                )
                 val lp = GridLayout.LayoutParams().apply {
-                    width = 0; height = GridLayout.LayoutParams.WRAP_CONTENT
+                    width = 0; height = 150
                     columnSpec = GridLayout.spec(i % 3, 1f)
                     rowSpec = GridLayout.spec(i / 3)
-                    setMargins(6,6,6,6)
+                    setMargins(8, 8, 8, 8)
                 }
                 layoutParams = lp
                 setOnClickListener {
                     when (k) {
-                        "⌫" -> { if (entered.isNotEmpty()) entered.deleteCharAt(entered.length-1); updateDots() }
+                        "⌫" -> { if (entered.isNotEmpty()) entered.deleteCharAt(entered.length - 1); updateDots() }
                         "✓" -> {
                             if (entered.length >= 4) {
                                 AppLockPrefs.setPin(this@MainActivity, entered.toString())
                                 checkPermissions()
                             } else {
                                 status.text = "Mínimo 4 dígitos"
-                                status.setTextColor(0xFFEF5350.toInt())
+                                status.setTextColor(cDanger)
                             }
                         }
                         else -> { if (entered.length < 6) entered.append(k); updateDots() }
                     }
                 }
-            }
-            numpad.addView(btn)
+            })
         }
         root.addView(numpad)
         return root
@@ -190,187 +205,250 @@ class MainActivity : Activity() {
     private fun buildMainScreen(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF111111.toInt())
+            setBackgroundColor(cBg)
         }
 
-        // Topbar
-        val topbar = LinearLayout(this).apply {
+        // Header
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF1E1E1E.toInt())
-            setPadding(24, 32, 24, 20)
+            setBackgroundColor(cSurface)
+            setPadding(32, 48, 32, 24)
         }
-        topbar.addView(TextView(this).apply {
-            text = "🔒 TBE"
-            textSize = 18f
-            setTextColor(0xFFFFFFFF.toInt())
+        header.addView(TextView(this).apply {
+            text = "TBE"
+            textSize = 20f
+            setTextColor(cPrimary)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        topbar.addView(Button(this).apply {
-            text = "⚙ Config"
-            textSize = 13f
-            setTextColor(0xFFAAAAAA.toInt())
-            setBackgroundColor(0x00000000.toInt())
+        header.addView(TextView(this).apply {
+            text = "⚙"
+            textSize = 20f
+            setTextColor(cSubtext)
+            setPadding(16, 8, 16, 8)
             setOnClickListener { showConfig() }
         })
-        root.addView(topbar)
+        root.addView(header)
 
-        // Lista de apps bloqueados
+        // Divisor
+        root.addView(View(this).apply {
+            setBackgroundColor(cBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+        })
+
+        // Lista
         val scroll = ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 16, 24, 16)
+        }
         refreshAppList(list)
         scroll.addView(list)
         root.addView(scroll)
 
         // Botão adicionar
-        val addBtn = Button(this).apply {
+        val addArea = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(cSurface)
+            setPadding(24, 16, 24, 32)
+        }
+        addArea.addView(View(this).apply {
+            setBackgroundColor(cBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+        })
+        addArea.addView(spacer(16))
+        addArea.addView(Button(this).apply {
             text = "+ Adicionar app"
             textSize = 15f
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF333333.toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 160)
+            setTextColor(Color.WHITE)
+            background = roundedBg(cPrimary, 12f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 140)
             setOnClickListener { showAddApp { showMain() } }
-        }
-        root.addView(addBtn)
+        })
+        root.addView(addArea)
         return root
     }
 
     private fun refreshAppList(container: LinearLayout) {
         container.removeAllViews()
-        val apps = AppLockPrefs.getLockedApps(this)
-        if (apps.isEmpty()) {
+        val lockedApps = AppLockPrefs.getLockedApps(this)
+        val penalties = AppLockPrefs.getPenaltyEntries(this)
+        val now = System.currentTimeMillis()
+        val activePenalties = penalties.filter { it.penaltyUntil > now }
+
+        if (lockedApps.isEmpty() && activePenalties.isEmpty()) {
             container.addView(TextView(this).apply {
-                text = "Nenhum app bloqueado ainda"
+                text = "Nenhum app bloqueado ainda.\nToque em + para adicionar."
                 textSize = 14f
-                setTextColor(0xFF888888.toInt())
+                setTextColor(cSubtext)
                 gravity = Gravity.CENTER
                 setPadding(0, 80, 0, 0)
             })
             return
         }
-        apps.forEach { app ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(24, 20, 24, 20)
-                setBackgroundColor(0xFF1A1A1A.toInt())
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT)
-                lp.setMargins(0, 1, 0, 1)
-                layoutParams = lp
-            }
 
-            val info = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            info.addView(TextView(this).apply {
-                text = app.appName
-                textSize = 15f
-                setTextColor(0xFFFFFFFF.toInt())
+        // Apps bloqueados ativos
+        lockedApps.forEach { app ->
+            container.addView(appCard(
+                name = app.appName,
+                sub = when (app.blockType) {
+                    BlockType.TOTAL -> "Bloqueio total"
+                    BlockType.TIME_LIMIT -> "Hoje: ${app.usedTodayMinutes}min / ${app.dailyLimitMinutes}min"
+                },
+                tagColor = if (app.blockType == BlockType.TOTAL) cDanger else Color.parseColor("#FF9800"),
+                showRemove = true
+            ) {
+                AppLockPrefs.removeLockedApp(this, app.packageName)
+                showMain()
             })
-
-            val now = System.currentTimeMillis()
-            val subText = when {
-                app.penaltyUntil > now -> {
-                    val remaining = TimeUnit.MILLISECONDS.toMinutes(app.penaltyUntil - now)
-                    "Desbloqueado — trava em ${remaining}min"
-                }
-                app.blockType == BlockType.TOTAL -> "Bloqueio total"
-                else -> "Hoje: ${app.usedTodayMinutes}min / ${app.dailyLimitMinutes}min"
-            }
-            info.addView(TextView(this).apply {
-                text = subText
-                textSize = 12f
-                setTextColor(0xFF888888.toInt())
-            })
-            row.addView(info)
-
-            // Botão remover
-            row.addView(Button(this).apply {
-                text = "✕"
-                textSize = 14f
-                setTextColor(0xFFEF5350.toInt())
-                setBackgroundColor(0x00000000.toInt())
-                setOnClickListener {
-                    AppLockPrefs.removeLockedApp(this@MainActivity, app.packageName)
-                    // Iniciar punição de 2h ao remover
-                    val penaltyMs = AppLockPrefs.getPenaltyHours(this@MainActivity) * 60 * 60 * 1000L
-                    AppLockPrefs.updateLockedApp(this@MainActivity, app.copy(
-                        penaltyUntil = System.currentTimeMillis() + penaltyMs
-                    ))
-                    // Re-adiciona com punição ativa por 2h, depois some
-                    android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
-                        AppLockPrefs.removeLockedApp(this@MainActivity, app.packageName)
-                    }, penaltyMs)
-                    showMain()
-                }
-            })
-            container.addView(row)
         }
+
+        // Apps em punição (removidos mas ainda bloqueados)
+        activePenalties.forEach { penalty ->
+            val remaining = TimeUnit.MILLISECONDS.toMinutes(penalty.penaltyUntil - now)
+            container.addView(appCard(
+                name = penalty.appName,
+                sub = "Punição ativa — libera em ${remaining}min",
+                tagColor = Color.parseColor("#9E9E9E"),
+                showRemove = false
+            ) {}
+            )
+        }
+    }
+
+    private fun appCard(
+        name: String,
+        sub: String,
+        tagColor: Int,
+        showRemove: Boolean,
+        onRemove: () -> Unit
+    ): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(20, 20, 16, 20)
+            background = roundedBg(cCard, 12f)
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.setMargins(0, 0, 0, 12)
+            layoutParams = lp
+        }
+
+        // Tag colorida lateral
+        card.addView(View(this).apply {
+            background = roundedBg(tagColor, 4f)
+            layoutParams = LinearLayout.LayoutParams(8, 56).apply { setMargins(0, 0, 16, 0) }
+        })
+
+        val info = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        info.addView(TextView(this).apply {
+            text = name; textSize = 15f
+            setTextColor(cText)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        info.addView(TextView(this).apply {
+            text = sub; textSize = 12f
+            setTextColor(cSubtext)
+        })
+        card.addView(info)
+
+        if (showRemove) {
+            card.addView(TextView(this).apply {
+                text = "✕"
+                textSize = 18f
+                setTextColor(cDanger)
+                setPadding(16, 8, 8, 8)
+                setOnClickListener { onRemove() }
+            })
+        }
+        return card
     }
 
     // ── Tela: adicionar app ───────────────────────────────────────────────────
 
     private fun showAddApp(onDone: () -> Unit) {
-        val installedApps = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
-            .filter { it.flags and ApplicationInfo.FLAG_SYSTEM == 0 && it.packageName != packageName }
-            .sortedBy { packageManager.getApplicationLabel(it).toString() }
+        // Pega todos apps que têm ícone no launcher (inclui apps MIUI que seriam filtrados)
+        val launchIntent = Intent(Intent.ACTION_MAIN, null).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val installedApps: List<ResolveInfo> = packageManager
+            .queryIntentActivities(launchIntent, PackageManager.GET_META_DATA)
+            .filter { it.activityInfo.packageName != packageName }
+            .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF111111.toInt())
+            setBackgroundColor(cBg)
         }
 
-        // Topbar
-        val topbar = LinearLayout(this).apply {
+        // Header
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF1E1E1E.toInt())
-            setPadding(24, 32, 24, 20)
+            setBackgroundColor(cSurface)
+            setPadding(16, 48, 32, 24)
         }
-        topbar.addView(Button(this).apply {
-            text = "← Voltar"
-            textSize = 13f
-            setTextColor(0xFFAAAAAA.toInt())
-            setBackgroundColor(0x00000000.toInt())
+        header.addView(TextView(this).apply {
+            text = "←"
+            textSize = 22f
+            setTextColor(cSubtext)
+            setPadding(16, 8, 24, 8)
             setOnClickListener { onDone() }
         })
-        topbar.addView(TextView(this).apply {
+        header.addView(TextView(this).apply {
             text = "Selecionar app"
-            textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            gravity = Gravity.CENTER
+            textSize = 17f
+            setTextColor(cText)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
-        root.addView(topbar)
+        root.addView(header)
+
+        root.addView(View(this).apply {
+            setBackgroundColor(cBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+        })
 
         val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 16, 24, 16)
+        }
 
-        installedApps.forEach { appInfo ->
-            val name = packageManager.getApplicationLabel(appInfo).toString()
+        installedApps.forEach { info ->
+            val name = info.loadLabel(packageManager).toString()
+            val pkg = info.activityInfo.packageName
+
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(24, 18, 24, 18)
+                setPadding(20, 18, 20, 18)
+                background = roundedBg(cCard, 12f)
                 val lp = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT)
-                lp.setMargins(0, 1, 0, 0)
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+                lp.setMargins(0, 0, 0, 10)
                 layoutParams = lp
-                setBackgroundColor(0xFF1A1A1A.toInt())
-                setOnClickListener { showConfigApp(appInfo.packageName, name, onDone) }
+                setOnClickListener { showConfigApp(pkg, name, onDone) }
             }
             row.addView(TextView(this).apply {
                 text = name
-                textSize = 14f
-                setTextColor(0xFFFFFFFF.toInt())
+                textSize = 15f
+                setTextColor(cText)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            row.addView(TextView(this).apply {
+                text = "›"
+                textSize = 20f
+                setTextColor(cSubtext)
             })
             list.addView(row)
         }
@@ -386,80 +464,79 @@ class MainActivity : Activity() {
         var selectedType = BlockType.TOTAL
         var selectedMinutes = 30
 
-        val root = LinearLayout(this).apply {
+        val root = ScrollView(this).apply { setBackgroundColor(cBg) }
+        val inner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF111111.toInt())
-            setPadding(32, 48, 32, 32)
+            setPadding(32, 48, 32, 48)
         }
 
-        root.addView(TextView(this).apply {
+        inner.addView(TextView(this).apply {
             text = appName
-            textSize = 18f
-            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 20f
+            setTextColor(cText)
             gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
-        root.addView(spacer(32))
+        inner.addView(spacer(32))
 
-        // Tipo de bloqueio — RadioGroup vertical com IDs gerados para funcionar corretamente
-        root.addView(label("Tipo de bloqueio"))
+        // Tipo de bloqueio
+        inner.addView(sectionLabel("Tipo de bloqueio"))
+        inner.addView(spacer(12))
+
         val typeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
         val rbTotal = RadioButton(this).apply {
             id = View.generateViewId()
-            text = "Total"
-            setTextColor(0xFFFFFFFF.toInt())
-            isChecked = true
+            text = "Bloqueio total"
+            setTextColor(cText); textSize = 15f; isChecked = true
         }
         val rbTime = RadioButton(this).apply {
             id = View.generateViewId()
-            text = "Limite de tempo"
-            setTextColor(0xFFFFFFFF.toInt())
-            isChecked = false
+            text = "Limite de tempo diário"
+            setTextColor(cText); textSize = 15f; isChecked = false
         }
         typeGroup.addView(rbTotal)
         typeGroup.addView(rbTime)
-        typeGroup.check(rbTotal.id) // garante que só Total começa marcado
-        root.addView(typeGroup)
-        root.addView(spacer(24))
+        typeGroup.check(rbTotal.id)
+        inner.addView(typeGroup)
+        inner.addView(spacer(28))
 
-        // Opções de tempo (aparecem ao selecionar "Limite de tempo")
+        // Seção de tempo (oculta por padrão)
         val timeSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        timeSection.addView(label("Limite diário"))
+        timeSection.addView(sectionLabel("Limite diário"))
+        timeSection.addView(spacer(12))
         val timeGroup = RadioGroup(this)
         listOf(15, 30, 60, 90, 120, 180).forEach { mins ->
             timeGroup.addView(RadioButton(this).apply {
                 id = View.generateViewId()
-                text = if (mins < 60) "${mins}min" else "${mins/60}h${if(mins%60>0)" ${mins%60}min" else ""}"
-                setTextColor(0xFFFFFFFF.toInt())
+                text = if (mins < 60) "${mins} min"
+                       else "${mins / 60}h${if (mins % 60 > 0) " ${mins % 60}min" else ""}"
+                setTextColor(cText); textSize = 15f
                 tag = mins
             })
         }
-        // Marca 30min como padrão via check() para funcionar corretamente no grupo
         (timeGroup.getChildAt(1) as? RadioButton)?.let { timeGroup.check(it.id) }
         timeGroup.setOnCheckedChangeListener { group, checkedId ->
-            val rb = group.findViewById<RadioButton>(checkedId)
-            selectedMinutes = rb?.tag as? Int ?: 30
+            selectedMinutes = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 30
         }
         timeSection.addView(timeGroup)
-        root.addView(timeSection)
+        inner.addView(timeSection)
 
         typeGroup.setOnCheckedChangeListener { _, checkedId ->
             selectedType = if (checkedId == rbTotal.id) BlockType.TOTAL else BlockType.TIME_LIMIT
             timeSection.visibility = if (selectedType == BlockType.TIME_LIMIT) View.VISIBLE else View.GONE
         }
 
-        root.addView(spacer(32))
+        inner.addView(spacer(40))
 
-        // Botão salvar
-        root.addView(Button(this).apply {
+        inner.addView(Button(this).apply {
             text = "SALVAR"
             textSize = 15f
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF4CAF50.toInt())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 140)
+            setTextColor(Color.WHITE)
+            background = roundedBg(cPrimary, 12f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 140)
             setOnClickListener {
                 val locked = LockedApp(
                     packageName = pkg,
@@ -472,103 +549,121 @@ class MainActivity : Activity() {
             }
         })
 
+        root.addView(inner)
         setContentView(root)
     }
 
-    // ── Tela: configurações gerais ────────────────────────────────────────────
+    // ── Tela: configurações ───────────────────────────────────────────────────
 
     private fun showConfig() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF111111.toInt())
+            setBackgroundColor(cBg)
         }
 
-        val topbar = LinearLayout(this).apply {
+        // Header
+        val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setBackgroundColor(0xFF1E1E1E.toInt())
-            setPadding(24, 32, 24, 20)
+            setBackgroundColor(cSurface)
+            setPadding(16, 48, 32, 24)
         }
-        topbar.addView(Button(this).apply {
-            text = "← Voltar"
-            textSize = 13f
-            setTextColor(0xFFAAAAAA.toInt())
-            setBackgroundColor(0x00000000.toInt())
+        header.addView(TextView(this).apply {
+            text = "←"
+            textSize = 22f
+            setTextColor(cSubtext)
+            setPadding(16, 8, 24, 8)
             setOnClickListener { showMain() }
         })
-        topbar.addView(TextView(this).apply {
+        header.addView(TextView(this).apply {
             text = "Configurações"
-            textSize = 16f
-            setTextColor(0xFFFFFFFF.toInt())
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            gravity = Gravity.CENTER
+            textSize = 17f
+            setTextColor(cText)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
         })
-        root.addView(topbar)
+        root.addView(header)
+        root.addView(View(this).apply {
+            setBackgroundColor(cBorder)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
+        })
 
         val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 32, 32, 32)
         }
 
-        body.addView(label("Alterar senha do app"))
+        // Mudar senha
+        body.addView(sectionLabel("Senha do app"))
+        body.addView(spacer(12))
         body.addView(Button(this).apply {
-            text = "Mudar senha"
+            text = "Alterar senha"
             textSize = 14f
-            setTextColor(0xFFFFFFFF.toInt())
-            setBackgroundColor(0xFF333333.toInt())
+            setTextColor(cText)
+            background = roundedBg(cCard, 12f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 120)
             setOnClickListener {
                 AppLockPrefs.setPin(this@MainActivity, "")
                 showSetPin()
             }
         })
-        body.addView(spacer(24))
+        body.addView(spacer(32))
 
-        body.addView(label("Tempo de punição (horas)"))
+        // Tempo de punição
+        body.addView(sectionLabel("Tempo de punição ao remover app"))
+        body.addView(spacer(12))
         val penaltyGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
         val currentPenalty = AppLockPrefs.getPenaltyHours(this)
         var penaltyDefaultId = -1
         listOf(1, 2, 4, 8).forEach { h ->
             val rb = RadioButton(this).apply {
                 id = View.generateViewId()
-                text = "${h}h"
-                setTextColor(0xFFFFFFFF.toInt())
-                tag = h
+                text = "${h}h"; setTextColor(cText); textSize = 15f; tag = h
             }
             if (h == currentPenalty) penaltyDefaultId = rb.id
             penaltyGroup.addView(rb)
         }
         if (penaltyDefaultId != -1) penaltyGroup.check(penaltyDefaultId)
         penaltyGroup.setOnCheckedChangeListener { group, checkedId ->
-            val rb = group.findViewById<RadioButton>(checkedId)
-            val h = rb?.tag as? Int ?: 2
+            val h = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 2
             AppLockPrefs.setPenaltyHours(this@MainActivity, h)
         }
         body.addView(penaltyGroup)
-        body.addView(spacer(24))
+        body.addView(spacer(32))
 
-        body.addView(label("Device Admin"))
+        // Device admin
+        body.addView(sectionLabel("Proteção contra desinstalação"))
+        body.addView(spacer(8))
         body.addView(TextView(this).apply {
-            text = if (dpm.isAdminActive(adminComponent))
-                "✅ Ativo — dificulta desinstalação" else "❌ Inativo"
-            textSize = 13f
-            setTextColor(0xFF888888.toInt())
+            text = if (dpm.isAdminActive(adminComponent)) "✅  Ativo" else "❌  Inativo"
+            textSize = 14f
+            setTextColor(cText)
         })
 
         root.addView(body)
         setContentView(root)
     }
 
-    // ── Utilitários de UI ─────────────────────────────────────────────────────
+    // ── UI helpers ────────────────────────────────────────────────────────────
 
-    private fun spacer(dp: Int) = android.view.View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp)
+    private fun roundedBg(color: Int, radiusDp: Float): GradientDrawable {
+        val r = radiusDp * resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = r
+            setColor(color)
+        }
     }
 
-    private fun label(text: String) = TextView(this).apply {
-        this.text = text
-        textSize = 12f
-        setTextColor(0xFF888888.toInt())
-        setPadding(0, 0, 0, 8)
+    private fun spacer(dp: Int) = View(this).apply {
+        val px = (dp * resources.displayMetrics.density).toInt()
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px)
+    }
+
+    private fun sectionLabel(text: String) = TextView(this).apply {
+        this.text = text.uppercase()
+        textSize = 11f
+        setTextColor(cSubtext)
+        letterSpacing = 0.1f
     }
 
     companion object {
