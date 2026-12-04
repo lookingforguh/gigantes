@@ -11,7 +11,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.*
-import android.view.accessibility.AccessibilityManager
 import android.widget.*
 import com.applock.data.*
 import java.util.concurrent.TimeUnit
@@ -41,7 +40,6 @@ class MainActivity : Activity() {
             !AppLockPrefs.hasPin(this) -> showSetPin()
             !hasUsageStatsPermission()  -> askUsageStats()
             !Settings.canDrawOverlays(this) -> askOverlay()
-            !hasAccessibilityPermission() -> askAccessibility()
             else -> showUnlockPin()
         }
     }
@@ -63,17 +61,6 @@ class MainActivity : Activity() {
     private fun askOverlay() {
         Toast.makeText(this, "Permita exibir sobre outros apps", Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-    }
-
-    private fun hasAccessibilityPermission(): Boolean {
-        val am = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
-        val enabled = am.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-        return enabled.any { it.id.startsWith(packageName) }
-    }
-
-    private fun askAccessibility() {
-        Toast.makeText(this, "Ative o TBE em Acessibilidade para bloqueio em tempo real", Toast.LENGTH_LONG).show()
-        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private var unlocked = false
