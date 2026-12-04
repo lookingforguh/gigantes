@@ -64,10 +64,12 @@ class MainActivity : Activity() {
     }
 
     private var unlocked = false
+    private var showingPin = false  // evita redesenhar PIN se já está na tela dele
 
     override fun onStop() {
         super.onStop()
-        unlocked = false // exige PIN ao voltar pro app
+        unlocked = false   // exige PIN ao voltar pro app
+        showingPin = false // libera pra redesenhar na próxima abertura
     }
 
     override fun onResume() {
@@ -75,7 +77,8 @@ class MainActivity : Activity() {
         if (AppLockPrefs.hasPin(this) &&
             hasUsageStatsPermission() &&
             Settings.canDrawOverlays(this) &&
-            !unlocked) {
+            !unlocked &&
+            !showingPin) {
             showUnlockPin()
         }
     }
@@ -176,6 +179,7 @@ class MainActivity : Activity() {
             })
         }
         root.addView(numpad)
+        showingPin = true
         setContentView(root)
     }
 
