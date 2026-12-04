@@ -18,7 +18,8 @@ class LockService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val checkInterval = 200L
     private var lastForegroundApp = ""
-    private var lastUsageCheckTime = 0L
+    private var appEnteredForegroundAt = 0L   // quando o app atual entrou em foreground
+    private var lastUsageCountedAt = 0L        // último momento em que contou +1min
     private val usageCheckInterval = 60_000L
 
     private var lastDailyCheck = 0L
@@ -59,14 +60,18 @@ class LockService : Service() {
 
         val now = System.currentTimeMillis()
 
-        if (current == lastForegroundApp && now - lastUsageCheckTime >= usageCheckInterval) {
-            AppLockPrefs.addUsageMinutes(this, current, 1)
-            lastUsageCheckTime = now
-        }
-
         if (current != lastForegroundApp) {
+            // Novo app entrou em foreground — registra a chegada
             lastForegroundApp = current
-            lastUsageCheckTime = now
+            appEnteredForegroundAt = now
+            lastUsageCountedAt = now
+        } else {
+            // Mesmo app continua em foreground — conta minutos completos desde a última contagem
+            val minutesPassed = ((now - lastUsageCountedAt) / usageCheckInterval).toInt()
+            if (minutesPassed >= 1) {
+                AppLockPrefs.addUsageMinutes(this, current, minutesPassed)
+                lastUsageCountedAt += minutesPassed * usageCheckInterval
+            }
         }
 
         if (AppLockPrefs.isLocked(this, current)) {
