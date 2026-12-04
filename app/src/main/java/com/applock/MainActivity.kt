@@ -47,7 +47,7 @@ class MainActivity : Activity() {
     }
 
     private fun askUsageStats() {
-        Toast.makeText(this, "Ative o acesso ao uso de apps para o AppLocker", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Ative o acesso ao uso de apps para o TBE", Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
 
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             setPadding(24, 32, 24, 20)
         }
         topbar.addView(TextView(this).apply {
-            text = "🔒 AppLocker"
+            text = "🔒 TBE"
             textSize = 18f
             setTextColor(0xFFFFFFFF.toInt())
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -400,17 +400,28 @@ class MainActivity : Activity() {
         })
         root.addView(spacer(32))
 
-        // Tipo de bloqueio
+        // Tipo de bloqueio — RadioGroup vertical com IDs gerados para funcionar corretamente
         root.addView(label("Tipo de bloqueio"))
-        val typeGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
-        val rbTotal = RadioButton(this).apply { text = "Total"; setTextColor(0xFFFFFFFF.toInt()); isChecked = true }
-        val rbTime = RadioButton(this).apply { text = "Limite de tempo"; setTextColor(0xFFFFFFFF.toInt()) }
+        val typeGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+        val rbTotal = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Total"
+            setTextColor(0xFFFFFFFF.toInt())
+            isChecked = true
+        }
+        val rbTime = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "Limite de tempo"
+            setTextColor(0xFFFFFFFF.toInt())
+            isChecked = false
+        }
         typeGroup.addView(rbTotal)
         typeGroup.addView(rbTime)
+        typeGroup.check(rbTotal.id) // garante que só Total começa marcado
         root.addView(typeGroup)
         root.addView(spacer(24))
 
-        // Opções de tempo (aparecem ao selecionar "Limite")
+        // Opções de tempo (aparecem ao selecionar "Limite de tempo")
         val timeSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
@@ -419,17 +430,23 @@ class MainActivity : Activity() {
         val timeGroup = RadioGroup(this)
         listOf(15, 30, 60, 90, 120, 180).forEach { mins ->
             timeGroup.addView(RadioButton(this).apply {
+                id = View.generateViewId()
                 text = if (mins < 60) "${mins}min" else "${mins/60}h${if(mins%60>0)" ${mins%60}min" else ""}"
                 setTextColor(0xFFFFFFFF.toInt())
-                isChecked = mins == 30
-                setOnClickListener { selectedMinutes = mins }
+                tag = mins
             })
+        }
+        // Marca 30min como padrão via check() para funcionar corretamente no grupo
+        (timeGroup.getChildAt(1) as? RadioButton)?.let { timeGroup.check(it.id) }
+        timeGroup.setOnCheckedChangeListener { group, checkedId ->
+            val rb = group.findViewById<RadioButton>(checkedId)
+            selectedMinutes = rb?.tag as? Int ?: 30
         }
         timeSection.addView(timeGroup)
         root.addView(timeSection)
 
-        typeGroup.setOnCheckedChangeListener { _, id ->
-            selectedType = if (id == rbTotal.id) BlockType.TOTAL else BlockType.TIME_LIMIT
+        typeGroup.setOnCheckedChangeListener { _, checkedId ->
+            selectedType = if (checkedId == rbTotal.id) BlockType.TOTAL else BlockType.TIME_LIMIT
             timeSection.visibility = if (selectedType == BlockType.TIME_LIMIT) View.VISIBLE else View.GONE
         }
 
@@ -437,7 +454,7 @@ class MainActivity : Activity() {
 
         // Botão salvar
         root.addView(Button(this).apply {
-            text = "Salvar"
+            text = "SALVAR"
             textSize = 15f
             setTextColor(0xFFFFFFFF.toInt())
             setBackgroundColor(0xFF4CAF50.toInt())
@@ -508,13 +525,23 @@ class MainActivity : Activity() {
 
         body.addView(label("Tempo de punição (horas)"))
         val penaltyGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        val currentPenalty = AppLockPrefs.getPenaltyHours(this)
+        var penaltyDefaultId = -1
         listOf(1, 2, 4, 8).forEach { h ->
-            penaltyGroup.addView(RadioButton(this).apply {
+            val rb = RadioButton(this).apply {
+                id = View.generateViewId()
                 text = "${h}h"
                 setTextColor(0xFFFFFFFF.toInt())
-                isChecked = h == AppLockPrefs.getPenaltyHours(this@MainActivity)
-                setOnClickListener { AppLockPrefs.setPenaltyHours(this@MainActivity, h) }
-            })
+                tag = h
+            }
+            if (h == currentPenalty) penaltyDefaultId = rb.id
+            penaltyGroup.addView(rb)
+        }
+        if (penaltyDefaultId != -1) penaltyGroup.check(penaltyDefaultId)
+        penaltyGroup.setOnCheckedChangeListener { group, checkedId ->
+            val rb = group.findViewById<RadioButton>(checkedId)
+            val h = rb?.tag as? Int ?: 2
+            AppLockPrefs.setPenaltyHours(this@MainActivity, h)
         }
         body.addView(penaltyGroup)
         body.addView(spacer(24))
