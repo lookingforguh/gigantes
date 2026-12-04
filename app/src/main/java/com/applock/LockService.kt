@@ -21,10 +21,17 @@ class LockService : Service() {
     private var lastUsageCheckTime = 0L
     private val usageCheckInterval = 60_000L
 
+    private var lastDailyCheck = 0L
+    private val dailyCheckInterval = 30_000L // checa reset diário a cada 30s, não a cada 200ms
+
     private val checkRunnable = object : Runnable {
         override fun run() {
             checkForegroundApp()
-            checkDailyReset()
+            val now = System.currentTimeMillis()
+            if (now - lastDailyCheck >= dailyCheckInterval) {
+                checkDailyReset()
+                lastDailyCheck = now
+            }
             handler.postDelayed(this, checkInterval)
         }
     }

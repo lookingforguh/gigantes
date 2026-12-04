@@ -78,6 +78,11 @@ class MainActivity : Activity() {
 
     private var unlocked = false
 
+    override fun onStop() {
+        super.onStop()
+        unlocked = false // exige PIN ao voltar pro app
+    }
+
     override fun onResume() {
         super.onResume()
         if (AppLockPrefs.hasPin(this) &&
