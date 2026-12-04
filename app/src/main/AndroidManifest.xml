@@ -36,8 +36,6 @@
             android:name=".LockScreenActivity"
             android:exported="false"
             android:launchMode="singleTask"
-            android:showOnLockScreen="true"
-            android:turnScreenOn="true"
             android:excludeFromRecents="true"
             android:theme="@style/Theme.AppLocker.LockScreen" />
 
