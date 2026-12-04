@@ -95,7 +95,7 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_ADMIN) showMain()
+        if (requestCode == REQ_ADMIN) checkPermissions() // respeita fluxo normal de PIN
     }
 
     // ── Tela: validar PIN ao abrir o app ─────────────────────────────────────
@@ -653,6 +653,8 @@ class MainActivity : Activity() {
                     dailyLimitMinutes = if (selectedType == BlockType.TIME_LIMIT) selectedMinutes else 0
                 )
                 AppLockPrefs.updateLockedApp(this@MainActivity, locked)
+                // Se havia penalty ativa pra esse app, cancela — agora está bloqueado de novo
+                AppLockPrefs.clearPenaltyEntry(this@MainActivity, pkg)
                 onDone()
             }
         })

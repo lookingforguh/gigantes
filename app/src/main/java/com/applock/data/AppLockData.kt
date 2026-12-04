@@ -104,6 +104,11 @@ object AppLockPrefs {
         savePenaltyEntries(ctx, entries)
     }
 
+    fun clearPenaltyEntry(ctx: Context, packageName: String) {
+        val entries = getPenaltyEntries(ctx).filter { it.packageName != packageName }
+        savePenaltyEntries(ctx, entries)
+    }
+
     fun getPenaltyEntry(ctx: Context, packageName: String): PenaltyEntry? =
         getPenaltyEntries(ctx).find { it.packageName == packageName }
 
