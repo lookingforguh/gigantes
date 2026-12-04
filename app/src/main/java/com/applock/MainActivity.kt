@@ -551,8 +551,9 @@ class MainActivity : Activity() {
     // ── Tela: configurar app individual ──────────────────────────────────────
 
     private fun showConfigApp(pkg: String, appName: String, onDone: () -> Unit) {
-        var selectedType = BlockType.TOTAL
-        var selectedMinutes = 30
+        val existing = AppLockPrefs.getLockedApp(this, pkg)
+        var selectedType = existing?.blockType ?: BlockType.TOTAL
+        var selectedMinutes = existing?.dailyLimitMinutes?.takeIf { it > 0 } ?: 30
 
         val root = ScrollView(this).apply { setBackgroundColor(cBg) }
         val inner = LinearLayout(this).apply {
@@ -586,14 +587,14 @@ class MainActivity : Activity() {
         }
         typeGroup.addView(rbTotal)
         typeGroup.addView(rbTime)
-        typeGroup.check(rbTotal.id)
+        typeGroup.check(if (selectedType == BlockType.TIME_LIMIT) rbTime.id else rbTotal.id)
         inner.addView(typeGroup)
         inner.addView(spacer(28))
 
-        // Seção de tempo (oculta por padrão)
+        // Seção de tempo (visível se já era TIME_LIMIT)
         val timeSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+            visibility = if (selectedType == BlockType.TIME_LIMIT) View.VISIBLE else View.GONE
         }
         timeSection.addView(sectionLabel("Limite diário"))
         timeSection.addView(spacer(12))
@@ -607,7 +608,10 @@ class MainActivity : Activity() {
                 tag = mins
             })
         }
-        (timeGroup.getChildAt(1) as? RadioButton)?.let { timeGroup.check(it.id) }
+        // Pré-seleciona o tempo atual se já existia, senão 30min (índice 1)
+        val timeOptions = listOf(15, 30, 60, 90, 120, 180)
+        val defaultIdx = timeOptions.indexOf(selectedMinutes).takeIf { it >= 0 } ?: 1
+        (timeGroup.getChildAt(defaultIdx) as? RadioButton)?.let { timeGroup.check(it.id) }
         timeGroup.setOnCheckedChangeListener { group, checkedId ->
             selectedMinutes = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 30
         }
