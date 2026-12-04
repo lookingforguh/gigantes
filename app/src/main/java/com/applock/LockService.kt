@@ -16,7 +16,7 @@ import java.util.*
 class LockService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val checkInterval = 500L
+    private val checkInterval = 200L
     private var lastForegroundApp = ""
     private var lastUsageCheckTime = 0L
     private val usageCheckInterval = 60_000L
@@ -61,6 +61,7 @@ class LockService : Service() {
         }
 
         if (AppLockPrefs.isLocked(this, current)) {
+            // Relança toda vez que detectar — cobre split screen e volta pelo recents
             showLockScreen(current)
         }
     }
@@ -74,9 +75,8 @@ class LockService : Service() {
 
     private fun showLockScreen(packageName: String) {
         val intent = Intent(this, LockScreenActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            // FLAG_ACTIVITY_SINGLE_TOP removido: permite relançar por cima no split screen
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("locked_package", packageName)
         }
         startActivity(intent)

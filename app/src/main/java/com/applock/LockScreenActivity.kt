@@ -11,6 +11,15 @@ import android.widget.*
 
 class LockScreenActivity : Activity() {
 
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val keepOnTopRunnable = object : Runnable {
+        override fun run() {
+            // Garante que a tela de bloqueio fica sempre em cima (anti-split e anti-recents)
+            window.decorView.bringToFront()
+            handler.postDelayed(this, 150)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -27,6 +36,23 @@ class LockScreenActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setContentView(buildLayout())
+        handler.post(keepOnTopRunnable)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Volta pro topo sempre que retomar (ex: saiu pelo recents e voltou)
+        handler.post(keepOnTopRunnable)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(keepOnTopRunnable)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacks(keepOnTopRunnable)
     }
 
     override fun onBackPressed() {
