@@ -1,7 +1,6 @@
 package com.applock
 
 import android.app.Activity
-import android.app.admin.DevicePolicyManager
 import android.app.AppOpsManager
 import android.content.*
 import android.content.pm.PackageManager
@@ -17,9 +16,6 @@ import com.applock.data.*
 import java.util.concurrent.TimeUnit
 
 class MainActivity : Activity() {
-
-    private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
-    private val adminComponent by lazy { ComponentName(this, AdminReceiver::class.java) }
 
     // ── Cores ──────────────────────────────────────────────────────────────────
     private val cBg       = Color.parseColor("#0F0F0F")
@@ -44,7 +40,6 @@ class MainActivity : Activity() {
             !AppLockPrefs.hasPin(this) -> showSetPin()
             !hasUsageStatsPermission()  -> askUsageStats()
             !Settings.canDrawOverlays(this) -> askOverlay()
-            !dpm.isAdminActive(adminComponent) -> askDeviceAdmin()
             else -> showUnlockPin()
         }
     }
@@ -68,14 +63,6 @@ class MainActivity : Activity() {
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
-    private fun askDeviceAdmin() {
-        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
-            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
-            putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Necessário para dificultar a desinstalação do TBE.")
-        }
-        startActivityForResult(intent, REQ_ADMIN)
-    }
-
     private var unlocked = false
 
     override fun onStop() {
@@ -87,15 +74,10 @@ class MainActivity : Activity() {
         super.onResume()
         if (AppLockPrefs.hasPin(this) &&
             hasUsageStatsPermission() &&
-            Settings.canDrawOverlays(this)) {
-            if (!dpm.isAdminActive(adminComponent)) askDeviceAdmin()
-            else if (!unlocked) showUnlockPin()
+            Settings.canDrawOverlays(this) &&
+            !unlocked) {
+            showUnlockPin()
         }
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_ADMIN) checkPermissions() // respeita fluxo normal de PIN
     }
 
     // ── Tela: validar PIN ao abrir o app ─────────────────────────────────────
@@ -738,17 +720,6 @@ class MainActivity : Activity() {
             AppLockPrefs.setPenaltyHours(this@MainActivity, h)
         }
         body.addView(penaltyGroup)
-        body.addView(spacer(32))
-
-        // Device admin
-        body.addView(sectionLabel("Proteção contra desinstalação"))
-        body.addView(spacer(8))
-        body.addView(TextView(this).apply {
-            text = if (dpm.isAdminActive(adminComponent)) "✅  Ativo" else "❌  Inativo"
-            textSize = 14f
-            setTextColor(cText)
-        })
-
         root.addView(body)
         setContentView(root)
     }
@@ -782,7 +753,5 @@ class MainActivity : Activity() {
         else super.onBackPressed()
     }
 
-    companion object {
-        private const val REQ_ADMIN = 42
-    }
+    companion object
 }
