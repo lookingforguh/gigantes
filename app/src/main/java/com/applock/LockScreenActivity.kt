@@ -5,16 +5,18 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import android.widget.*
 
 class LockScreenActivity : Activity() {
 
-    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val handler = Handler(Looper.getMainLooper())
+
     private val keepOnTopRunnable = object : Runnable {
         override fun run() {
-            // Garante que a tela de bloqueio fica sempre em cima (anti-split e anti-recents)
             window.decorView.bringToFront()
             handler.postDelayed(this, 150)
         }
@@ -37,11 +39,13 @@ class LockScreenActivity : Activity() {
 
         setContentView(buildLayout())
         handler.post(keepOnTopRunnable)
+
+        // Vai pra home automaticamente após 2.5s
+        handler.postDelayed({ goHome() }, 2500)
     }
 
     override fun onResume() {
         super.onResume()
-        // Volta pro topo sempre que retomar (ex: saiu pelo recents e voltou)
         handler.post(keepOnTopRunnable)
     }
 
@@ -56,71 +60,83 @@ class LockScreenActivity : Activity() {
     }
 
     override fun onBackPressed() {
-        // Botão voltar → vai pra home em vez de abrir o app bloqueado
-        val home = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
-            addCategory(android.content.Intent.CATEGORY_HOME)
-            flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-        }
-        startActivity(home)
+        goHome()
+    }
+
+    private fun goHome() {
+        startActivity(
+            android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+                addCategory(android.content.Intent.CATEGORY_HOME)
+                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+        )
     }
 
     private fun buildLayout(): android.view.View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 80, 48, 80)
-            setBackgroundColor(Color.parseColor("#0F0F0F"))
+        val root = RelativeLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            layoutParams = android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            )
         }
 
-        // Ícone de cadeado
-        root.addView(TextView(this).apply {
-            text = "🔒"
-            textSize = 56f
-            gravity = Gravity.CENTER
-        })
+        // Imagem alquímica — ocupa toda a tela com leve escurecimento nas bordas
+        val img = ImageView(this).apply {
+            try {
+                setImageDrawable(resources.getDrawable(R.drawable.lock_illustration, null))
+            } catch (e: Exception) {
+                setBackgroundColor(Color.BLACK)
+            }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.MATCH_PARENT,
+                RelativeLayout.LayoutParams.MATCH_PARENT
+            ).apply {
+                setMargins(0, 0, 0, 180)
+            }
+        }
+        root.addView(img)
 
-        root.addView(spacer(24))
+        // Gradiente escuro na parte de baixo pra texto ficar legível
+        val gradient = android.view.View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                intArrayOf(Color.BLACK, Color.TRANSPARENT)
+            )
+            layoutParams = RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.MATCH_PARENT, 400
+            ).apply { addRule(RelativeLayout.ALIGN_PARENT_BOTTOM) }
+        }
+        root.addView(gradient)
 
-        root.addView(TextView(this).apply {
-            text = "App bloqueado"
-            textSize = 22f
+        // Texto "BLOQUEADO"
+        val textLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            layoutParams = RelativeLayout.LayoutParams(
+                RelativeLayout.LayoutParams.MATCH_PARENT,
+                RelativeLayout.LayoutParams.WRAP_CONTENT
+            ).apply { addRule(RelativeLayout.ALIGN_PARENT_BOTTOM); setMargins(0, 0, 0, 80) }
+        }
+
+        textLayout.addView(TextView(this).apply {
+            text = "BLOQUEADO"
+            textSize = 28f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.3f
         })
-
-        root.addView(spacer(12))
-
-        root.addView(TextView(this).apply {
-            text = "Este app está bloqueado pelo TBE."
-            textSize = 14f
+        textLayout.addView(TextView(this).apply {
+            text = "Este app está bloqueado pelo TBE"
+            textSize = 13f
             setTextColor(Color.parseColor("#888888"))
             gravity = Gravity.CENTER
+            setPadding(0, 8, 0, 0)
         })
 
-        root.addView(spacer(48))
-
-        // Botão voltar
-        root.addView(Button(this).apply {
-            text = "← Voltar"
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = 12f * resources.displayMetrics.density
-                setColor(Color.parseColor("#222222"))
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 130
-            )
-            setOnClickListener { onBackPressed() }
-        })
-
+        root.addView(textLayout)
         return root
-    }
-
-    private fun spacer(dp: Int) = android.view.View(this).apply {
-        val px = (dp * resources.displayMetrics.density).toInt()
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px)
     }
 }
