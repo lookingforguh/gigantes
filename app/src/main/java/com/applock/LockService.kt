@@ -33,6 +33,8 @@ class LockService : Service() {
         super.onCreate()
         startForeground(NOTIF_ID, buildNotification())
         handler.post(checkRunnable)
+        // Agenda watchdog pra se relançar mesmo após forçar parada
+        WatchdogReceiver.scheduleNext(this)
     }
 
     override fun onDestroy() {
