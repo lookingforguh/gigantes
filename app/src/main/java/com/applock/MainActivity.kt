@@ -45,7 +45,7 @@ class MainActivity : Activity() {
             !hasUsageStatsPermission()  -> askUsageStats()
             !Settings.canDrawOverlays(this) -> askOverlay()
             !dpm.isAdminActive(adminComponent) -> askDeviceAdmin()
-            else -> showMain()
+            else -> showUnlockPin()
         }
     }
 
@@ -76,19 +76,120 @@ class MainActivity : Activity() {
         startActivityForResult(intent, REQ_ADMIN)
     }
 
+    private var unlocked = false
+
     override fun onResume() {
         super.onResume()
         if (AppLockPrefs.hasPin(this) &&
             hasUsageStatsPermission() &&
             Settings.canDrawOverlays(this)) {
             if (!dpm.isAdminActive(adminComponent)) askDeviceAdmin()
-            else showMain()
+            else if (!unlocked) showUnlockPin()
         }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQ_ADMIN) showMain()
+    }
+
+    // ── Tela: validar PIN ao abrir o app ─────────────────────────────────────
+
+    private fun showUnlockPin() {
+        var entered = StringBuilder()
+        lateinit var dots: List<TextView>
+        lateinit var status: TextView
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(48, 80, 48, 48)
+            setBackgroundColor(cBg)
+        }
+
+        root.addView(TextView(this).apply {
+            text = "TBE"
+            textSize = 28f
+            setTextColor(cPrimary)
+            gravity = Gravity.CENTER
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        })
+        root.addView(spacer(8))
+        root.addView(TextView(this).apply {
+            text = "Digite sua senha"
+            textSize = 16f
+            setTextColor(cText)
+            gravity = Gravity.CENTER
+        })
+        root.addView(spacer(8))
+
+        status = TextView(this).apply {
+            text = " "
+            textSize = 13f
+            setTextColor(cDanger)
+            gravity = Gravity.CENTER
+        }
+        root.addView(status)
+        root.addView(spacer(32))
+
+        val dotsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val dotList = mutableListOf<TextView>()
+        repeat(6) {
+            val d = TextView(this).apply {
+                text = "○"; textSize = 22f
+                setTextColor(cBorder); setPadding(12, 0, 12, 0)
+            }
+            dotList.add(d); dotsRow.addView(d)
+        }
+        dots = dotList
+        root.addView(dotsRow)
+        root.addView(spacer(40))
+
+        fun updateDots() = dots.forEachIndexed { i, d ->
+            d.text = if (i < entered.length) "●" else "○"
+            d.setTextColor(if (i < entered.length) cPrimary else cBorder)
+        }
+
+        val numpad = GridLayout(this).apply { columnCount = 3; rowCount = 4 }
+        listOf("1","2","3","4","5","6","7","8","9","✓","0","⌫").forEachIndexed { i, k ->
+            numpad.addView(Button(this).apply {
+                text = k; textSize = 22f
+                setTextColor(if (k == "✓") Color.WHITE else cText)
+                background = roundedBg(when (k) {
+                    "✓" -> cPrimary
+                    "⌫" -> Color.parseColor("#2A2A2A")
+                    else -> cCard
+                }, 16f)
+                val lp = GridLayout.LayoutParams().apply {
+                    width = 0; height = 150
+                    columnSpec = GridLayout.spec(i % 3, 1f)
+                    rowSpec = GridLayout.spec(i / 3)
+                    setMargins(8, 8, 8, 8)
+                }
+                layoutParams = lp
+                setOnClickListener {
+                    when (k) {
+                        "⌫" -> { if (entered.isNotEmpty()) entered.deleteCharAt(entered.length - 1); updateDots() }
+                        "✓" -> {
+                            if (entered.toString() == AppLockPrefs.getPin(this@MainActivity)) {
+                                unlocked = true
+                                showMain()
+                            } else {
+                                status.text = "Senha incorreta"
+                                entered.clear()
+                                updateDots()
+                            }
+                        }
+                        else -> { if (entered.length < 6) entered.append(k); updateDots() }
+                    }
+                }
+            })
+        }
+        root.addView(numpad)
+        setContentView(root)
     }
 
     // ── Tela: definir PIN ─────────────────────────────────────────────────────
@@ -445,11 +546,13 @@ class MainActivity : Activity() {
                 setTextColor(cText)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
+            val alreadyLocked = AppLockPrefs.getLockedApp(this, pkg) != null
             row.addView(TextView(this).apply {
-                text = "›"
+                text = if (alreadyLocked) "✓" else "›"
                 textSize = 20f
-                setTextColor(cSubtext)
+                setTextColor(if (alreadyLocked) cPrimary else cSubtext)
             })
+            if (alreadyLocked) row.alpha = 0.5f
             list.addView(row)
         }
 
@@ -664,6 +767,12 @@ class MainActivity : Activity() {
         textSize = 11f
         setTextColor(cSubtext)
         letterSpacing = 0.1f
+    }
+
+    override fun onBackPressed() {
+        // Não permite voltar na tela de PIN — minimiza o app
+        if (!unlocked) moveTaskToBack(true)
+        else super.onBackPressed()
     }
 
     companion object {
