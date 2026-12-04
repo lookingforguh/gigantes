@@ -83,8 +83,17 @@ class LockService : Service() {
     private fun getForegroundApp(): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 10_000, now)
-        return stats?.maxByOrNull { it.lastTimeUsed }?.packageName
+        // Janela de 3s — mais curta captura melhor o app atual
+        // Janela de 30s — fallback se a de 3s vier vazia (MIUI/HyperOS tem delay)
+        val short = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 3_000, now)
+            ?.filter { it.lastTimeUsed > 0 }
+            ?.maxByOrNull { it.lastTimeUsed }
+        if (short != null) return short.packageName
+
+        return usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 30_000, now)
+            ?.filter { it.lastTimeUsed > 0 }
+            ?.maxByOrNull { it.lastTimeUsed }
+            ?.packageName
     }
 
     private fun showLockScreen(packageName: String) {
