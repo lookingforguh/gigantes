@@ -539,8 +539,7 @@ class MainActivity : Activity() {
                 lp.setMargins(0, 0, 0, 10)
                 layoutParams = lp
                 setOnClickListener {
-                    if (!inPenalty) showConfigApp(pkg, name, onDone)
-                    // Se está em punição, ignora o toque
+                    showConfigApp(pkg, name, onDone)
                 }
             }
             row.addView(TextView(this).apply {
