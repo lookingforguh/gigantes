@@ -16,7 +16,7 @@ class WatchdogReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val INTERVAL_MS = 60_000L // verifica a cada 1 minuto
+        private const val INTERVAL_MS = 15_000L // verifica a cada 15 segundos
 
         fun scheduleNext(ctx: Context) {
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as AlarmManager
