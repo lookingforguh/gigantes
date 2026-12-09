@@ -453,7 +453,10 @@ class MainActivity : Activity() {
                     BlockType.TIME_LIMIT -> "Hoje: ${app.usedTodayMinutes}min / ${app.dailyLimitMinutes}min"
                 },
                 tagColor = if (app.blockType == BlockType.TOTAL) cDanger else Color.parseColor("#FF9800"),
-                showRemove = true
+                // Em modo restrito não existe botão de remover: sem isso, dava pra tirar o
+                // app da lista, esperar a punição passar e ele saía bloqueado de vez —
+                // o que anula o sentido do modo restrito.
+                showRemove = !AppLockPrefs.isRestrictedMode(this)
             ) {
                 AppLockPrefs.removeLockedApp(this, app.packageName)
                 showMain()
