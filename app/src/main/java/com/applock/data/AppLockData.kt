@@ -113,6 +113,11 @@ object AppLockPrefs {
         savePenaltyEntries(ctx, entries)
     }
 
+    // Só pro restore de backup: repõe as punições pendentes como vieram do
+    // snapshot, sem passar pela lógica de "adicionar" (que é pra remoções novas).
+    fun restorePenaltyEntries(ctx: Context, entries: List<PenaltyEntry>) =
+        savePenaltyEntries(ctx, entries)
+
     fun getPenaltyEntry(ctx: Context, packageName: String): PenaltyEntry? =
         getPenaltyEntries(ctx).find { it.packageName == packageName }
 

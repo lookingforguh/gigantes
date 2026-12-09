@@ -52,6 +52,19 @@ object BackupManager {
                         }
                     })
                 )
+                // Punições pendentes (app removido mas ainda em contagem regressiva).
+                // Sem isso, desinstalar e reinstalar durante uma punição ativa zerava
+                // ela de graça — o app voltava liberado antes da hora.
+                put(
+                    "penaltyEntries",
+                    JSONArray(AppLockPrefs.getPenaltyEntries(ctx).map { entry ->
+                        JSONObject().apply {
+                            put("packageName", entry.packageName)
+                            put("appName", entry.appName)
+                            put("penaltyUntil", entry.penaltyUntil)
+                        }
+                    })
+                )
             }
             backupFile().writeText(json.toString())
         } catch (e: Exception) {
@@ -94,6 +107,25 @@ object BackupManager {
                 }
             }
             AppLockPrefs.saveLockedApps(ctx, restored)
+
+            val now = System.currentTimeMillis()
+            val restoredPenalties = mutableListOf<PenaltyEntry>()
+            json.optJSONArray("penaltyEntries")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val until = o.optLong("penaltyUntil", 0L)
+                    if (until > now) { // não recria punição que já tinha vencido
+                        restoredPenalties.add(
+                            PenaltyEntry(
+                                packageName = o.getString("packageName"),
+                                appName = o.getString("appName"),
+                                penaltyUntil = until
+                            )
+                        )
+                    }
+                }
+            }
+            AppLockPrefs.restorePenaltyEntries(ctx, restoredPenalties)
             true
         } catch (e: Exception) {
             false
