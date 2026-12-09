@@ -604,6 +604,11 @@ class MainActivity : Activity() {
         val installedApps: List<ApplicationInfo> = packageManager
             .getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { it.packageName != packageName }
+            // com.android.systemui nunca é de fato bloqueável (o serviço de
+            // acessibilidade ignora esse pacote de propósito, pra não travar a
+            // própria interface do sistema) — listá-lo como "selecionável" só
+            // engana quem tentar bloquear e ver que nunca funciona.
+            .filter { it.packageName != "com.android.systemui" }
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
 
         val root = LinearLayout(this).apply {
@@ -923,15 +928,22 @@ class MainActivity : Activity() {
         }
 
         // Mudar senha
+        // Bloqueada durante o modo restrito: como a tela de PIN é pulada nesse
+        // estado (nada mais pode ser alterado mesmo), deixar essa única porta
+        // aberta permitiria trocar a senha sem saber a antiga — por exemplo se
+        // alguém pegar o celular enquanto o restrito tá ativo.
+        val restrictedNow = AppLockPrefs.isRestrictedMode(this)
         body.addView(sectionLabel("Senha do app"))
         body.addView(spacer(12))
         body.addView(Button(this).apply {
-            text = "Alterar senha"
+            text = if (restrictedNow) "Bloqueado pelo modo restrito" else "Alterar senha"
             textSize = 14f
-            setTextColor(cText)
+            setTextColor(if (restrictedNow) cSubtext else cText)
             background = rippleBg(cCard, 12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 120)
+            isEnabled = !restrictedNow
             setOnClickListener {
+                if (restrictedNow) return@setOnClickListener
                 AppLockPrefs.setPin(this@MainActivity, "")
                 showSetPin()
             }
