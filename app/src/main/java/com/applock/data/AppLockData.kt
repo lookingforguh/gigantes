@@ -35,7 +35,7 @@ object AppLockPrefs {
     private const val KEY_PENALTY_ENTRIES = "penalty_entries"
     private const val KEY_PENALTY_HOURS = "penalty_hours"
     private const val KEY_LAST_RESET_DAY = "last_reset_day"
-    private const val KEY_RESTRICTED_MODE = "restricted_mode"
+    private const val KEY_RESTRICTED_UNTIL = "restricted_until"
 
     private val gson = Gson()
 
@@ -122,14 +122,23 @@ object AppLockPrefs {
     fun setPenaltyHours(ctx: Context, h: Int) = prefs(ctx).edit().putInt(KEY_PENALTY_HOURS, h).apply()
 
     // ── Modo restrito ─────────────────────────────────────────────────────────
-    // Uma vez ativado, não existe função pra desativar pela UI (só reinstalando
-    // o app): o usuário só pode adicionar novos apps à lista, nunca afrouxar
-    // o que já configurou. É essa irreversibilidade que dá o efeito de
-    // compromisso real.
+    // Tem prazo escolhido pelo usuário (ex.: 3 dias) guardado como timestamp de
+    // término. Enquanto não vencer, não existe função pra desativar pela UI: só
+    // dá pra adicionar apps novos à lista, nunca afrouxar o que já configurou.
+    // Depois que vence, volta a ser editável sozinho, sem precisar de ação manual.
 
-    fun isRestrictedMode(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_RESTRICTED_MODE, false)
-    fun setRestrictedMode(ctx: Context, enabled: Boolean) =
-        prefs(ctx).edit().putBoolean(KEY_RESTRICTED_MODE, enabled).apply()
+    fun getRestrictedUntil(ctx: Context): Long = prefs(ctx).getLong(KEY_RESTRICTED_UNTIL, 0L)
+
+    fun isRestrictedMode(ctx: Context): Boolean = getRestrictedUntil(ctx) > System.currentTimeMillis()
+
+    fun activateRestrictedMode(ctx: Context, durationMs: Long) {
+        setRestrictedUntilRaw(ctx, System.currentTimeMillis() + durationMs)
+    }
+
+    // Só pro restore de backup: preserva o prazo original em vez de reiniciar a
+    // contagem quando o app é reinstalado no meio da janela do modo restrito.
+    fun setRestrictedUntilRaw(ctx: Context, untilMillis: Long) =
+        prefs(ctx).edit().putLong(KEY_RESTRICTED_UNTIL, untilMillis).apply()
 
     // ── Reset diário ──────────────────────────────────────────────────────────
 

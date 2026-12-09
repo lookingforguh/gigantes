@@ -39,7 +39,7 @@ object BackupManager {
 
             val json = JSONObject().apply {
                 put("pin", AppLockPrefs.getPin(ctx))
-                put("restrictedMode", AppLockPrefs.isRestrictedMode(ctx))
+                put("restrictedUntil", AppLockPrefs.getRestrictedUntil(ctx))
                 put("penaltyHours", AppLockPrefs.getPenaltyHours(ctx))
                 put(
                     "lockedApps",
@@ -73,7 +73,10 @@ object BackupManager {
             if (pin.isEmpty()) return false
 
             AppLockPrefs.setPin(ctx, pin)
-            AppLockPrefs.setRestrictedMode(ctx, json.optBoolean("restrictedMode", false))
+            // setRestrictedUntilRaw (não activateRestrictedMode) preserva o prazo
+            // original — se faltavam 2 dias antes de reinstalar, continua faltando
+            // 2 dias, não reinicia a contagem.
+            AppLockPrefs.setRestrictedUntilRaw(ctx, json.optLong("restrictedUntil", 0L))
             AppLockPrefs.setPenaltyHours(ctx, json.optInt("penaltyHours", 2))
 
             val restored = mutableListOf<LockedApp>()

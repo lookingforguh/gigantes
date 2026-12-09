@@ -7,14 +7,19 @@ import android.app.admin.DevicePolicyManager
 import android.content.*
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.*
 import android.widget.*
 import androidx.core.app.ActivityCompat
@@ -64,6 +69,9 @@ class MainActivity : Activity() {
             !hasAccessibilityPermission() -> askAccessibility()
             !hasDeviceAdminPermission() -> askDeviceAdmin()
             !hasBatteryOptimizationExemption() -> askBatteryOptimization()
+            // Em modo restrito não dá pra mexer em nada mesmo, então o PIN de
+            // entrada vira atrito sem função — pula direto pra tela principal.
+            AppLockPrefs.isRestrictedMode(this) -> { unlocked = true; showMain() }
             else -> if (!showingPin) showUnlockPin()
         }
     }
@@ -250,7 +258,7 @@ class MainActivity : Activity() {
             numpad.addView(Button(this).apply {
                 text = k; textSize = 22f
                 setTextColor(if (k == "✓") Color.WHITE else cText)
-                background = roundedBg(when (k) {
+                background = rippleBg(when (k) {
                     "✓" -> cPrimary
                     "⌫" -> Color.parseColor("#2A2A2A")
                     else -> cCard
@@ -357,7 +365,7 @@ class MainActivity : Activity() {
             numpad.addView(Button(this).apply {
                 text = k; textSize = 22f
                 setTextColor(if (k == "✓") Color.WHITE else cText)
-                background = roundedBg(
+                background = rippleBg(
                     when (k) {
                         "✓" -> cPrimary
                         "⌫" -> Color.parseColor("#2A2A2A")
@@ -462,7 +470,7 @@ class MainActivity : Activity() {
             text = "+ Adicionar app"
             textSize = 15f
             setTextColor(Color.WHITE)
-            background = roundedBg(cPrimary, 12f)
+            background = rippleBg(cPrimary, 12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 140)
             setOnClickListener { showAddApp { showMain() } }
         })
@@ -478,8 +486,9 @@ class MainActivity : Activity() {
         val activePenalties = penalties.filter { it.penaltyUntil > now }
 
         if (AppLockPrefs.isRestrictedMode(this)) {
+            val remaining = formatRemaining(AppLockPrefs.getRestrictedUntil(this) - now)
             container.addView(TextView(this).apply {
-                text = "🌐 Navegadores são bloqueados automaticamente no modo restrito"
+                text = "🔒 Modo restrito — libera em $remaining • navegadores bloqueados"
                 textSize = 12f
                 setTextColor(cSubtext)
                 gravity = Gravity.CENTER
@@ -550,6 +559,7 @@ class MainActivity : Activity() {
             lp.setMargins(0, 0, 0, 12)
             layoutParams = lp
         }
+        elevate(card, 2f)
 
         // Tag colorida lateral
         card.addView(View(this).apply {
@@ -588,7 +598,9 @@ class MainActivity : Activity() {
 
     private fun showAddApp(onDone: () -> Unit) {
         // TODOS os apps instalados — não só os com ícone no launcher. Precisa de
-        // QUERY_ALL_PACKAGES no manifest, senão o Android filtra a lista.
+        // QUERY_ALL_PACKAGES no manifest, senão o Android filtra a lista. Isso
+        // inclui bastante coisa de sistema sem nome reconhecível — é pra isso
+        // que serve o campo de busca logo abaixo.
         val installedApps: List<ApplicationInfo> = packageManager
             .getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { it.packageName != packageName }
@@ -621,6 +633,30 @@ class MainActivity : Activity() {
         })
         root.addView(header)
 
+        // Campo de busca
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(cSurface)
+            setPadding(28, 0, 28, 20)
+        }
+        searchRow.addView(TextView(this).apply {
+            text = "🔍"
+            textSize = 16f
+            setTextColor(cSubtext)
+            setPadding(0, 0, 16, 0)
+        })
+        val searchInput = EditText(this).apply {
+            hint = "Buscar app..."
+            setHintTextColor(cSubtext)
+            setTextColor(cText)
+            textSize = 15f
+            background = null
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        searchRow.addView(searchInput)
+        root.addView(searchRow)
+
         root.addView(View(this).apply {
             setBackgroundColor(cBorder)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1)
@@ -638,65 +674,89 @@ class MainActivity : Activity() {
             .map { it.packageName }
             .toSet()
 
-        installedApps.forEach { info ->
-            val name = info.loadLabel(packageManager).toString()
-            val pkg = info.packageName
+        fun renderRows(query: String) {
+            list.removeAllViews()
+            val q = query.trim().lowercase()
+            installedApps
+                .filter { q.isEmpty() || it.loadLabel(packageManager).toString().lowercase().contains(q) }
+                .forEach { info ->
+                    val name = info.loadLabel(packageManager).toString()
+                    val pkg = info.packageName
 
-            val alreadyLocked = AppLockPrefs.getLockedApp(this, pkg) != null
-            val inPenalty = pkg in activePenaltyPackages
+                    val alreadyLocked = AppLockPrefs.getLockedApp(this, pkg) != null
+                    val inPenalty = pkg in activePenaltyPackages
 
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(20, 18, 20, 18)
-                background = roundedBg(cCard, 12f)
-                val lp = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-                lp.setMargins(0, 0, 0, 10)
-                layoutParams = lp
-                setOnClickListener {
-                    showConfigApp(pkg, name, onDone)
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(20, 18, 20, 18)
+                        background = rippleBg(cCard, 12f)
+                        val lp = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        lp.setMargins(0, 0, 0, 10)
+                        layoutParams = lp
+                        setOnClickListener {
+                            showConfigApp(pkg, name, onDone)
+                        }
+                    }
+                    elevate(row, 1f)
+                    row.addView(TextView(this).apply {
+                        text = name
+                        textSize = 15f
+                        setTextColor(if (inPenalty) cSubtext else cText)
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    // Sub-texto de punição ativa
+                    if (inPenalty) {
+                        val penalty = AppLockPrefs.getPenaltyEntry(this, pkg)
+                        val remaining = if (penalty != null)
+                            TimeUnit.MILLISECONDS.toMinutes(penalty.penaltyUntil - now) else 0
+                        val sub = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
+                        sub.addView(TextView(this).apply { text = name; textSize = 15f; setTextColor(cSubtext)
+                            typeface = android.graphics.Typeface.DEFAULT_BOLD })
+                        sub.addView(TextView(this).apply { text = "Punição — ${remaining}min restantes"
+                            textSize = 11f; setTextColor(Color.parseColor("#FF9800")) })
+                        // Remove o TextView de nome já adicionado acima e substitui pelo sub
+                        row.removeAllViews()
+                        row.addView(sub)
+                    }
+                    row.addView(TextView(this).apply {
+                        text = when {
+                            inPenalty -> "⏳"
+                            alreadyLocked -> "✓"
+                            else -> "›"
+                        }
+                        textSize = 20f
+                        setTextColor(when {
+                            inPenalty -> Color.parseColor("#FF9800")
+                            alreadyLocked -> cPrimary
+                            else -> cSubtext
+                        })
+                    })
+                    if (alreadyLocked || inPenalty) row.alpha = 0.5f
+                    list.addView(row)
                 }
-            }
-            row.addView(TextView(this).apply {
-                text = name
-                textSize = 15f
-                setTextColor(if (inPenalty) cSubtext else cText)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            // Sub-texto de punição ativa
-            if (inPenalty) {
-                val penalty = AppLockPrefs.getPenaltyEntry(this, pkg)
-                val remaining = if (penalty != null)
-                    TimeUnit.MILLISECONDS.toMinutes(penalty.penaltyUntil - now) else 0
-                val sub = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-                sub.addView(TextView(this).apply { text = name; textSize = 15f; setTextColor(cSubtext)
-                    typeface = android.graphics.Typeface.DEFAULT_BOLD })
-                sub.addView(TextView(this).apply { text = "Punição — ${remaining}min restantes"
-                    textSize = 11f; setTextColor(Color.parseColor("#FF9800")) })
-                // Remove o TextView de nome já adicionado acima e substitui pelo sub
-                row.removeAllViews()
-                row.addView(sub)
-            }
-            row.addView(TextView(this).apply {
-                text = when {
-                    inPenalty -> "⏳"
-                    alreadyLocked -> "✓"
-                    else -> "›"
-                }
-                textSize = 20f
-                setTextColor(when {
-                    inPenalty -> Color.parseColor("#FF9800")
-                    alreadyLocked -> cPrimary
-                    else -> cSubtext
+
+            if (list.childCount == 0) {
+                list.addView(TextView(this).apply {
+                    text = "Nenhum app encontrado."
+                    textSize = 14f
+                    setTextColor(cSubtext)
+                    gravity = Gravity.CENTER
+                    setPadding(0, 60, 0, 0)
                 })
-            })
-            if (alreadyLocked || inPenalty) row.alpha = 0.5f
-            list.addView(row)
+            }
         }
+
+        renderRows("")
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) = renderRows(s?.toString() ?: "")
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        })
 
         scroll.addView(list)
         root.addView(scroll)
@@ -800,7 +860,7 @@ class MainActivity : Activity() {
             text = if (configLocked) "BLOQUEADO PELO MODO RESTRITO" else "SALVAR"
             textSize = 15f
             setTextColor(Color.WHITE)
-            background = roundedBg(if (configLocked) cSubtext else cPrimary, 12f)
+            background = rippleBg(if (configLocked) cSubtext else cPrimary, 12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 140)
             isEnabled = !configLocked
             setOnClickListener {
@@ -869,7 +929,7 @@ class MainActivity : Activity() {
             text = "Alterar senha"
             textSize = 14f
             setTextColor(cText)
-            background = roundedBg(cCard, 12f)
+            background = rippleBg(cCard, 12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 120)
             setOnClickListener {
                 AppLockPrefs.setPin(this@MainActivity, "")
@@ -905,28 +965,63 @@ class MainActivity : Activity() {
         val restrictedOn = AppLockPrefs.isRestrictedMode(this)
         body.addView(sectionLabel("Modo restrito"))
         body.addView(spacer(12))
-        body.addView(TextView(this).apply {
-            text = "Depois de ativado, não dá mais pra mudar o tipo de bloqueio nem o tempo " +
-                "dos apps que já estão configurados — só pra adicionar apps novos à lista. " +
-                "Todo navegador instalado passa a ser bloqueado na hora, automaticamente. " +
-                "E essa opção também trava: uma vez ligada, não tem como desligar."
-            textSize = 12f
-            setTextColor(cSubtext)
-        })
-        body.addView(spacer(16))
-        body.addView(Switch(this).apply {
-            text = if (restrictedOn) "Ativado" else "Desativado"
-            setTextColor(cText)
-            isChecked = restrictedOn
-            isEnabled = !restrictedOn
-            setOnCheckedChangeListener { _, checked ->
-                if (checked) {
-                    AppLockPrefs.setRestrictedMode(this@MainActivity, true)
+
+        if (restrictedOn) {
+            val remaining = formatRemaining(AppLockPrefs.getRestrictedUntil(this) - System.currentTimeMillis())
+            body.addView(TextView(this).apply {
+                text = "🔒 Ativo — libera sozinho em $remaining"
+                textSize = 14f
+                setTextColor(cPrimary)
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+            })
+            body.addView(spacer(8))
+            body.addView(TextView(this).apply {
+                text = "Enquanto não vencer o prazo, os apps já configurados e todo navegador " +
+                    "ficam travados — sem exceção, sem opção de desligar antes da hora."
+                textSize = 12f
+                setTextColor(cSubtext)
+            })
+        } else {
+            body.addView(TextView(this).apply {
+                text = "Escolha por quanto tempo travar a configuração atual. Depois de ativar, " +
+                    "não dá mais pra mudar o tipo de bloqueio nem o tempo dos apps já configurados " +
+                    "— só pra adicionar apps novos — e todo navegador passa a ser bloqueado na " +
+                    "hora. Não tem como desligar antes do prazo acabar."
+                textSize = 12f
+                setTextColor(cSubtext)
+            })
+            body.addView(spacer(16))
+
+            val durationGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
+            var selectedDays = 3
+            listOf(1, 3, 7, 15, 30).forEach { days ->
+                durationGroup.addView(RadioButton(this).apply {
+                    id = View.generateViewId()
+                    text = if (days == 1) "1 dia" else "$days dias"
+                    setTextColor(cText); textSize = 15f
+                    tag = days
+                    isChecked = days == selectedDays
+                })
+            }
+            durationGroup.setOnCheckedChangeListener { group, checkedId ->
+                selectedDays = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 3
+            }
+            body.addView(durationGroup)
+            body.addView(spacer(20))
+
+            body.addView(Button(this).apply {
+                text = "ATIVAR MODO RESTRITO"
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                background = rippleBg(cDanger, 12f)
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 130)
+                setOnClickListener {
+                    AppLockPrefs.activateRestrictedMode(this@MainActivity, selectedDays * 24L * 60 * 60 * 1000)
                     BackupManager.saveSnapshot(this@MainActivity)
                     showConfig()
                 }
-            }
-        })
+            })
+        }
 
         root.addView(body)
         setContentView(root)
@@ -940,6 +1035,33 @@ class MainActivity : Activity() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = r
             setColor(color)
+        }
+    }
+
+    // Mesma forma arredondada, mas com feedback de toque (ripple) — sem isso,
+    // botão nenhum reage visualmente a um toque, o que é a maior causa de um
+    // app feito na mão parecer cru.
+    private fun rippleBg(color: Int, radiusDp: Float): Drawable {
+        val shape = roundedBg(color, radiusDp)
+        val mask = roundedBg(Color.WHITE, radiusDp)
+        val rippleColor = ColorStateList.valueOf(Color.parseColor("#40FFFFFF"))
+        return RippleDrawable(rippleColor, shape, mask)
+    }
+
+    private fun elevate(view: View, dp: Float = 3f) {
+        view.elevation = dp * resources.displayMetrics.density
+    }
+
+    private fun formatRemaining(ms: Long): String {
+        if (ms <= 0) return "0min"
+        val totalMinutes = ms / 60_000
+        val days = totalMinutes / (24 * 60)
+        val hours = (totalMinutes % (24 * 60)) / 60
+        val minutes = totalMinutes % 60
+        return buildString {
+            if (days > 0) append("${days}d ")
+            if (days > 0 || hours > 0) append("${hours}h ")
+            append("${minutes}min")
         }
     }
 
