@@ -1,19 +1,24 @@
 package com.applock
 
+import android.Manifest
 import android.app.Activity
 import android.app.AppOpsManager
 import android.app.admin.DevicePolicyManager
 import android.content.*
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.*
 import android.widget.*
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import com.applock.data.*
 import java.util.concurrent.TimeUnit
 
@@ -38,8 +43,22 @@ class MainActivity : Activity() {
     // ── Fluxo de permissões ───────────────────────────────────────────────────
 
     private fun checkPermissions() {
+        // Acesso a arquivos primeiro: é dele que depende checar se existe um
+        // backup pra restaurar — sem essa permissão nem dá pra enxergar o arquivo.
+        if (!hasBackupPermission()) {
+            askBackupPermission()
+            return
+        }
+        if (!AppLockPrefs.hasPin(this)) {
+            if (BackupManager.hasBackup() && BackupManager.restoreFromBackup(this)) {
+                Toast.makeText(this, "Configuração anterior restaurada ✅", Toast.LENGTH_LONG).show()
+                // cai pro resto do fluxo (usage stats, overlay etc.) com o PIN já restaurado
+            } else {
+                showSetPin()
+                return
+            }
+        }
         when {
-            !AppLockPrefs.hasPin(this) -> showSetPin()
             !hasUsageStatsPermission()  -> askUsageStats()
             !Settings.canDrawOverlays(this) -> askOverlay()
             !hasAccessibilityPermission() -> askAccessibility()
@@ -126,6 +145,30 @@ class MainActivity : Activity() {
             Toast.LENGTH_LONG
         ).show()
         startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
+    // ── Acesso a arquivos (backup que sobrevive a desinstalar/reinstalar) ────
+
+    private fun hasBackupPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+    }
+
+    private fun askBackupPermission() {
+        Toast.makeText(
+            this,
+            "Permita acesso a todos os arquivos pro TBE conseguir voltar bloqueado se for reinstalado",
+            Toast.LENGTH_LONG
+        ).show()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 7001)
+        }
     }
 
     private var unlocked = false
@@ -334,6 +377,7 @@ class MainActivity : Activity() {
                         "✓" -> {
                             if (entered.length >= 4) {
                                 AppLockPrefs.setPin(this@MainActivity, entered.toString())
+                                BackupManager.saveSnapshot(this@MainActivity)
                                 checkPermissions()
                             } else {
                                 status.text = "Mínimo 4 dígitos"
@@ -433,6 +477,16 @@ class MainActivity : Activity() {
         val now = System.currentTimeMillis()
         val activePenalties = penalties.filter { it.penaltyUntil > now }
 
+        if (AppLockPrefs.isRestrictedMode(this)) {
+            container.addView(TextView(this).apply {
+                text = "🌐 Navegadores são bloqueados automaticamente no modo restrito"
+                textSize = 12f
+                setTextColor(cSubtext)
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 20)
+            })
+        }
+
         if (lockedApps.isEmpty() && activePenalties.isEmpty()) {
             container.addView(TextView(this).apply {
                 text = "Nenhum app bloqueado ainda.\nToque em + para adicionar."
@@ -459,6 +513,7 @@ class MainActivity : Activity() {
                 showRemove = !AppLockPrefs.isRestrictedMode(this)
             ) {
                 AppLockPrefs.removeLockedApp(this, app.packageName)
+                BackupManager.saveSnapshot(this)
                 showMain()
             })
         }
@@ -532,13 +587,11 @@ class MainActivity : Activity() {
     // ── Tela: adicionar app ───────────────────────────────────────────────────
 
     private fun showAddApp(onDone: () -> Unit) {
-        // Pega todos apps que têm ícone no launcher (inclui apps MIUI que seriam filtrados)
-        val launchIntent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-        val installedApps: List<ResolveInfo> = packageManager
-            .queryIntentActivities(launchIntent, PackageManager.GET_META_DATA)
-            .filter { it.activityInfo.packageName != packageName }
+        // TODOS os apps instalados — não só os com ícone no launcher. Precisa de
+        // QUERY_ALL_PACKAGES no manifest, senão o Android filtra a lista.
+        val installedApps: List<ApplicationInfo> = packageManager
+            .getInstalledApplications(PackageManager.GET_META_DATA)
+            .filter { it.packageName != packageName }
             .sortedBy { it.loadLabel(packageManager).toString().lowercase() }
 
         val root = LinearLayout(this).apply {
@@ -587,7 +640,7 @@ class MainActivity : Activity() {
 
         installedApps.forEach { info ->
             val name = info.loadLabel(packageManager).toString()
-            val pkg = info.activityInfo.packageName
+            val pkg = info.packageName
 
             val alreadyLocked = AppLockPrefs.getLockedApp(this, pkg) != null
             val inPenalty = pkg in activePenaltyPackages
@@ -761,6 +814,7 @@ class MainActivity : Activity() {
                 AppLockPrefs.updateLockedApp(this@MainActivity, newEntry)
                 // Se havia penalty ativa pra esse app, cancela — agora está bloqueado de novo
                 AppLockPrefs.clearPenaltyEntry(this@MainActivity, pkg)
+                BackupManager.saveSnapshot(this@MainActivity)
                 onDone()
             }
         })
@@ -842,6 +896,7 @@ class MainActivity : Activity() {
         penaltyGroup.setOnCheckedChangeListener { group, checkedId ->
             val h = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 2
             AppLockPrefs.setPenaltyHours(this@MainActivity, h)
+            BackupManager.saveSnapshot(this@MainActivity)
         }
         body.addView(penaltyGroup)
         body.addView(spacer(32))
@@ -853,6 +908,7 @@ class MainActivity : Activity() {
         body.addView(TextView(this).apply {
             text = "Depois de ativado, não dá mais pra mudar o tipo de bloqueio nem o tempo " +
                 "dos apps que já estão configurados — só pra adicionar apps novos à lista. " +
+                "Todo navegador instalado passa a ser bloqueado na hora, automaticamente. " +
                 "E essa opção também trava: uma vez ligada, não tem como desligar."
             textSize = 12f
             setTextColor(cSubtext)
@@ -866,6 +922,7 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, checked ->
                 if (checked) {
                     AppLockPrefs.setRestrictedMode(this@MainActivity, true)
+                    BackupManager.saveSnapshot(this@MainActivity)
                     showConfig()
                 }
             }

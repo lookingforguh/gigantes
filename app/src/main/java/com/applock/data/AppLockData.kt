@@ -1,7 +1,10 @@
 package com.applock.data
 
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.net.Uri
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 
@@ -133,6 +136,31 @@ object AppLockPrefs {
     fun getLastResetDay(ctx: Context): String = prefs(ctx).getString(KEY_LAST_RESET_DAY, "") ?: ""
     fun setLastResetDay(ctx: Context, day: String) = prefs(ctx).edit().putString(KEY_LAST_RESET_DAY, day).apply()
 
+    // ── Navegadores (bloqueio automático em modo restrito) ───────────────────
+    // Detecta qualquer app capaz de abrir links http/https — é assim que o
+    // próprio Android decide quem aparece como "navegador padrão", então pega
+    // Chrome, Firefox, navegador da MIUI, qualquer um que for instalado depois.
+
+    private var browserPkgsCache: Set<String>? = null
+    private var browserPkgsCachedAt = 0L
+    private const val BROWSER_CACHE_TTL_MS = 30_000L
+
+    fun isBrowserPackage(ctx: Context, packageName: String): Boolean {
+        val now = System.currentTimeMillis()
+        if (browserPkgsCache == null || now - browserPkgsCachedAt > BROWSER_CACHE_TTL_MS) {
+            browserPkgsCache = try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("http://example.com"))
+                ctx.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                    .map { it.activityInfo.packageName }
+                    .toSet()
+            } catch (e: Exception) {
+                emptySet()
+            }
+            browserPkgsCachedAt = now
+        }
+        return packageName in (browserPkgsCache ?: emptySet())
+    }
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     fun isLocked(ctx: Context, packageName: String): Boolean {
@@ -140,6 +168,10 @@ object AppLockPrefs {
         // Verifica punição ativa (app foi removido mas ainda está em bloqueio)
         val penalty = getPenaltyEntry(ctx, packageName)
         if (penalty != null && penalty.penaltyUntil > now) return true
+
+        // Modo restrito bloqueia todo navegador automaticamente — sem isso seria
+        // fácil contornar o bloqueio de um app abrindo a versão web dele.
+        if (isRestrictedMode(ctx) && isBrowserPackage(ctx, packageName)) return true
 
         val app = getLockedApp(ctx, packageName) ?: return false
         return when (app.blockType) {
