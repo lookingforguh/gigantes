@@ -1,6 +1,8 @@
 package com.applock
 
 import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -14,6 +16,7 @@ import android.widget.*
 class LockScreenActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private lateinit var messageView: TextView
 
     private val keepOnTopRunnable = object : Runnable {
         override fun run() {
@@ -21,6 +24,8 @@ class LockScreenActivity : Activity() {
             handler.postDelayed(this, 150)
         }
     }
+
+    private val goHomeRunnable = Runnable { goHome() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,29 +43,60 @@ class LockScreenActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         setContentView(buildLayout())
-        handler.post(keepOnTopRunnable)
+        updateMessage(intent)
+    }
 
-        // Vai pra home automaticamente após 2.5s
-        handler.postDelayed({ goHome() }, 2500)
+    // A tela é singleInstance e nunca se destrói — toda reabertura (app
+    // bloqueado diferente, ou o mesmo de novo) passa por aqui, não por
+    // onCreate. Sem isso, o texto fica travado no primeiro app bloqueado
+    // e o timer de voltar pra home sozinho só dispararia uma vez na vida
+    // do processo inteiro.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        updateMessage(intent)
     }
 
     override fun onResume() {
         super.onResume()
         handler.post(keepOnTopRunnable)
+        // (Re)agenda a volta automática pra home a cada vez que a tela aparece —
+        // não só na primeira. Cancela qualquer agendamento pendente antes.
+        handler.removeCallbacks(goHomeRunnable)
+        handler.postDelayed(goHomeRunnable, 2500)
     }
 
     override fun onPause() {
         super.onPause()
         handler.removeCallbacks(keepOnTopRunnable)
+        handler.removeCallbacks(goHomeRunnable)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(keepOnTopRunnable)
+        handler.removeCallbacks(goHomeRunnable)
     }
 
     override fun onBackPressed() {
         goHome()
+    }
+
+    private fun updateMessage(intent: Intent) {
+        if (!::messageView.isInitialized) return
+        val pkg = intent.getStringExtra("locked_package")
+        val appName = pkg?.let { resolveAppName(it) }
+        messageView.text = if (appName != null)
+            "$appName está bloqueado pelo TBE"
+        else
+            "Este app está bloqueado pelo TBE"
+    }
+
+    private fun resolveAppName(pkg: String): String? = try {
+        val info = packageManager.getApplicationInfo(pkg, 0)
+        info.loadLabel(packageManager).toString()
+    } catch (e: PackageManager.NameNotFoundException) {
+        null
     }
 
     private fun goHome() {
@@ -128,13 +164,14 @@ class LockScreenActivity : Activity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             letterSpacing = 0.3f
         })
-        textLayout.addView(TextView(this).apply {
+        messageView = TextView(this).apply {
             text = "Este app está bloqueado pelo TBE"
             textSize = 13f
             setTextColor(Color.parseColor("#888888"))
             gravity = Gravity.CENTER
             setPadding(0, 8, 0, 0)
-        })
+        }
+        textLayout.addView(messageView)
 
         root.addView(textLayout)
         return root
