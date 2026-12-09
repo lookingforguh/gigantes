@@ -59,6 +59,11 @@ class AppLockAccessibilityService : AccessibilityService() {
             putExtra("locked_package", pkg)
         }
         startActivity(intent)
+        // Trava o aparelho inteiro na hora — depois da tela "BLOQUEADO", o
+        // usuário cai na tela de desbloqueio real do Android (PIN/digital/
+        // padrão), não só na home. Desencoraja muito mais do que só voltar
+        // pra home sozinho.
+        DeviceLockHelper.lockScreenNow(this)
         return true
     }
 

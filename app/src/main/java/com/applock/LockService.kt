@@ -107,6 +107,7 @@ class LockService : Service() {
             putExtra("locked_package", packageName)
         }
         startActivity(intent)
+        DeviceLockHelper.lockScreenNow(this)
     }
 
     private fun checkDailyReset() {
