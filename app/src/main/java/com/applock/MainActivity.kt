@@ -2,6 +2,7 @@ package com.applock
 
 import android.app.Activity
 import android.app.AppOpsManager
+import android.app.admin.DevicePolicyManager
 import android.content.*
 import android.content.pm.PackageManager
 import android.content.pm.ResolveInfo
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.view.*
 import android.widget.*
@@ -40,7 +42,10 @@ class MainActivity : Activity() {
             !AppLockPrefs.hasPin(this) -> showSetPin()
             !hasUsageStatsPermission()  -> askUsageStats()
             !Settings.canDrawOverlays(this) -> askOverlay()
-            else -> showUnlockPin()
+            !hasAccessibilityPermission() -> askAccessibility()
+            !hasDeviceAdminPermission() -> askDeviceAdmin()
+            !hasBatteryOptimizationExemption() -> askBatteryOptimization()
+            else -> if (!showingPin) showUnlockPin()
         }
     }
 
@@ -63,6 +68,66 @@ class MainActivity : Activity() {
         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
+    // ── Acessibilidade (detecção instantânea de troca de app) ────────────────
+
+    private fun hasAccessibilityPermission(): Boolean {
+        val expected = "$packageName/${AppLockAccessibilityService::class.java.canonicalName}"
+        val enabled = Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: ""
+        return enabled.split(":").any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private fun askAccessibility() {
+        Toast.makeText(
+            this,
+            "Ative o TBE em Serviços de Acessibilidade para o bloqueio ser instantâneo",
+            Toast.LENGTH_LONG
+        ).show()
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
+
+    // ── Device Admin (impede desinstalar o app) ──────────────────────────────
+
+    private fun deviceAdminComponent() = ComponentName(this, AppDeviceAdminReceiver::class.java)
+
+    private fun hasDeviceAdminPermission(): Boolean {
+        val dpm = getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        return dpm.isAdminActive(deviceAdminComponent())
+    }
+
+    private fun askDeviceAdmin() {
+        Toast.makeText(
+            this,
+            "Ative a proteção do TBE pra ele não poder ser desinstalado",
+            Toast.LENGTH_LONG
+        ).show()
+        val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, deviceAdminComponent())
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Isso impede que o TBE seja desinstalado sem antes desativar esta permissão."
+            )
+        }
+        startActivity(intent)
+    }
+
+    // ── Ignorar otimização de bateria (impede o sistema matar o serviço) ─────
+
+    private fun hasBatteryOptimizationExemption(): Boolean {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun askBatteryOptimization() {
+        Toast.makeText(
+            this,
+            "Permita que o TBE ignore a otimização de bateria pra não ser encerrado",
+            Toast.LENGTH_LONG
+        ).show()
+        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+    }
+
     private var unlocked = false
     private var showingPin = false  // evita redesenhar PIN se já está na tela dele
 
@@ -74,13 +139,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (AppLockPrefs.hasPin(this) &&
-            hasUsageStatsPermission() &&
-            Settings.canDrawOverlays(this) &&
-            !unlocked &&
-            !showingPin) {
-            showUnlockPin()
-        }
+        if (!unlocked) checkPermissions()
     }
 
     // ── Tela: validar PIN ao abrir o app ─────────────────────────────────────
@@ -185,7 +244,10 @@ class MainActivity : Activity() {
 
     // ── Tela: definir PIN ─────────────────────────────────────────────────────
 
-    private fun showSetPin() { setContentView(buildPinScreen()) }
+    private fun showSetPin() {
+        showingPin = true
+        setContentView(buildPinScreen())
+    }
 
     private fun buildPinScreen(): View {
         var entered = StringBuilder()
@@ -591,6 +653,9 @@ class MainActivity : Activity() {
         val existing = AppLockPrefs.getLockedApp(this, pkg)
         var selectedType = existing?.blockType ?: BlockType.TOTAL
         var selectedMinutes = existing?.dailyLimitMinutes?.takeIf { it > 0 } ?: 30
+        // Modo restrito só trava apps que JÁ tinham config salva — um app novo
+        // ainda pode ser configurado pela primeira vez (é o que "só adicionar" permite).
+        val configLocked = AppLockPrefs.isRestrictedMode(this) && existing != null
 
         val root = ScrollView(this).apply { setBackgroundColor(cBg) }
         val inner = LinearLayout(this).apply {
@@ -607,6 +672,16 @@ class MainActivity : Activity() {
         })
         inner.addView(spacer(32))
 
+        if (configLocked) {
+            inner.addView(TextView(this).apply {
+                text = "🔒 Modo restrito ativo — esta configuração já foi definida e não pode mais ser alterada."
+                textSize = 12f
+                setTextColor(cDanger)
+                gravity = Gravity.CENTER
+            })
+            inner.addView(spacer(24))
+        }
+
         // Tipo de bloqueio
         inner.addView(sectionLabel("Tipo de bloqueio"))
         inner.addView(spacer(12))
@@ -616,11 +691,13 @@ class MainActivity : Activity() {
             id = View.generateViewId()
             text = "Bloqueio total"
             setTextColor(cText); textSize = 15f; isChecked = true
+            isEnabled = !configLocked
         }
         val rbTime = RadioButton(this).apply {
             id = View.generateViewId()
             text = "Limite de tempo diário"
             setTextColor(cText); textSize = 15f; isChecked = false
+            isEnabled = !configLocked
         }
         typeGroup.addView(rbTotal)
         typeGroup.addView(rbTime)
@@ -643,6 +720,7 @@ class MainActivity : Activity() {
                        else "${mins / 60}h${if (mins % 60 > 0) " ${mins % 60}min" else ""}"
                 setTextColor(cText); textSize = 15f
                 tag = mins
+                isEnabled = !configLocked
             })
         }
         // Pré-seleciona o tempo atual se já existia, senão 30min (índice 1)
@@ -663,19 +741,21 @@ class MainActivity : Activity() {
         inner.addView(spacer(40))
 
         inner.addView(Button(this).apply {
-            text = "SALVAR"
+            text = if (configLocked) "BLOQUEADO PELO MODO RESTRITO" else "SALVAR"
             textSize = 15f
             setTextColor(Color.WHITE)
-            background = roundedBg(cPrimary, 12f)
+            background = roundedBg(if (configLocked) cSubtext else cPrimary, 12f)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 140)
+            isEnabled = !configLocked
             setOnClickListener {
-                val locked = LockedApp(
+                if (configLocked) return@setOnClickListener
+                val newEntry = LockedApp(
                     packageName = pkg,
                     appName = appName,
                     blockType = selectedType,
                     dailyLimitMinutes = if (selectedType == BlockType.TIME_LIMIT) selectedMinutes else 0
                 )
-                AppLockPrefs.updateLockedApp(this@MainActivity, locked)
+                AppLockPrefs.updateLockedApp(this@MainActivity, newEntry)
                 // Se havia penalty ativa pra esse app, cancela — agora está bloqueado de novo
                 AppLockPrefs.clearPenaltyEntry(this@MainActivity, pkg)
                 onDone()
@@ -761,6 +841,33 @@ class MainActivity : Activity() {
             AppLockPrefs.setPenaltyHours(this@MainActivity, h)
         }
         body.addView(penaltyGroup)
+        body.addView(spacer(32))
+
+        // Modo restrito
+        val restrictedOn = AppLockPrefs.isRestrictedMode(this)
+        body.addView(sectionLabel("Modo restrito"))
+        body.addView(spacer(12))
+        body.addView(TextView(this).apply {
+            text = "Depois de ativado, não dá mais pra mudar o tipo de bloqueio nem o tempo " +
+                "dos apps que já estão configurados — só pra adicionar apps novos à lista. " +
+                "E essa opção também trava: uma vez ligada, não tem como desligar."
+            textSize = 12f
+            setTextColor(cSubtext)
+        })
+        body.addView(spacer(16))
+        body.addView(Switch(this).apply {
+            text = if (restrictedOn) "Ativado" else "Desativado"
+            setTextColor(cText)
+            isChecked = restrictedOn
+            isEnabled = !restrictedOn
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    AppLockPrefs.setRestrictedMode(this@MainActivity, true)
+                    showConfig()
+                }
+            }
+        })
+
         root.addView(body)
         setContentView(root)
     }

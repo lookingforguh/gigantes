@@ -1,0 +1,43 @@
+package com.applock
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.view.accessibility.AccessibilityEvent
+import com.applock.data.AppLockPrefs
+
+/**
+ * Detecta troca de app em tempo real (evento do sistema, não polling).
+ * Muito mais rápido que ficar perguntando pro UsageStatsManager a cada
+ * 200ms — aqui o Android avisa no instante em que uma nova janela assume
+ * o foreground.
+ */
+class AppLockAccessibilityService : AccessibilityService() {
+
+    private var lastShownAt = 0L
+    private var lastShownPackage = ""
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event == null) return
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName) return // o próprio TBE
+        if (pkg == "com.android.systemui") return
+
+        if (!AppLockPrefs.isLocked(this, pkg)) return
+
+        val now = System.currentTimeMillis()
+        // Evita relançar a tela de bloqueio em loop pro mesmo app em menos de 400ms
+        if (pkg == lastShownPackage && now - lastShownAt < 400) return
+        lastShownPackage = pkg
+        lastShownAt = now
+
+        val intent = Intent(this, LockScreenActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("locked_package", pkg)
+        }
+        startActivity(intent)
+    }
+
+    override fun onInterrupt() {}
+}

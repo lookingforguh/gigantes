@@ -32,6 +32,7 @@ object AppLockPrefs {
     private const val KEY_PENALTY_ENTRIES = "penalty_entries"
     private const val KEY_PENALTY_HOURS = "penalty_hours"
     private const val KEY_LAST_RESET_DAY = "last_reset_day"
+    private const val KEY_RESTRICTED_MODE = "restricted_mode"
 
     private val gson = Gson()
 
@@ -116,6 +117,16 @@ object AppLockPrefs {
 
     fun getPenaltyHours(ctx: Context): Int = prefs(ctx).getInt(KEY_PENALTY_HOURS, 2)
     fun setPenaltyHours(ctx: Context, h: Int) = prefs(ctx).edit().putInt(KEY_PENALTY_HOURS, h).apply()
+
+    // ── Modo restrito ─────────────────────────────────────────────────────────
+    // Uma vez ativado, não existe função pra desativar pela UI (só reinstalando
+    // o app): o usuário só pode adicionar novos apps à lista, nunca afrouxar
+    // o que já configurou. É essa irreversibilidade que dá o efeito de
+    // compromisso real.
+
+    fun isRestrictedMode(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_RESTRICTED_MODE, false)
+    fun setRestrictedMode(ctx: Context, enabled: Boolean) =
+        prefs(ctx).edit().putBoolean(KEY_RESTRICTED_MODE, enabled).apply()
 
     // ── Reset diário ──────────────────────────────────────────────────────────
 

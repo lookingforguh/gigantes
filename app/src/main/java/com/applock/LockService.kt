@@ -16,7 +16,11 @@ import java.util.*
 class LockService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val checkInterval = 200L
+    // A detecção instantânea agora é feita pelo AppLockAccessibilityService
+    // (evento do sistema, sem espera). Este loop fica como contador de tempo
+    // de uso e como rede de segurança caso a acessibilidade seja desativada,
+    // por isso o intervalo pode ser bem mais folgado.
+    private val checkInterval = 3_000L
     private var lastForegroundApp = ""
     private var appEnteredForegroundAt = 0L   // quando o app atual entrou em foreground
     private var lastUsageCountedAt = 0L        // último momento em que contou +1min
