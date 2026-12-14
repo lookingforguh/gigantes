@@ -190,101 +190,20 @@ class MainActivity : Activity() {
     // ── Tela: validar PIN ao abrir o app ─────────────────────────────────────
 
     private fun showUnlockPin() {
-        var entered = StringBuilder()
-        lateinit var dots: List<TextView>
-        lateinit var status: TextView
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(48, 80, 48, 48)
-            setBackgroundColor(cBg)
-        }
-
-        root.addView(TextView(this).apply {
-            text = "TBE"
-            textSize = 28f
-            setTextColor(cPrimary)
-            gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-        })
-        root.addView(spacer(8))
-        root.addView(TextView(this).apply {
-            text = "Digite sua senha"
-            textSize = 16f
-            setTextColor(cText)
-            gravity = Gravity.CENTER
-        })
-        root.addView(spacer(8))
-
-        status = TextView(this).apply {
-            text = " "
-            textSize = 13f
-            setTextColor(cDanger)
-            gravity = Gravity.CENTER
-        }
-        root.addView(status)
-        root.addView(spacer(32))
-
-        val dotsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-        }
-        val dotList = mutableListOf<TextView>()
-        repeat(6) {
-            val d = TextView(this).apply {
-                text = "○"; textSize = 22f
-                setTextColor(cBorder); setPadding(12, 0, 12, 0)
-            }
-            dotList.add(d); dotsRow.addView(d)
-        }
-        dots = dotList
-        root.addView(dotsRow)
-        root.addView(spacer(40))
-
-        fun updateDots() = dots.forEachIndexed { i, d ->
-            d.text = if (i < entered.length) "●" else "○"
-            d.setTextColor(if (i < entered.length) cPrimary else cBorder)
-        }
-
-        val numpad = GridLayout(this).apply { columnCount = 3; rowCount = 4 }
-        listOf("1","2","3","4","5","6","7","8","9","✓","0","⌫").forEachIndexed { i, k ->
-            numpad.addView(Button(this).apply {
-                text = k; textSize = 22f
-                setTextColor(if (k == "✓") Color.WHITE else cText)
-                background = rippleBg(when (k) {
-                    "✓" -> cPrimary
-                    "⌫" -> Color.parseColor("#2A2A2A")
-                    else -> cCard
-                }, 16f)
-                val lp = GridLayout.LayoutParams().apply {
-                    width = 0; height = 150
-                    columnSpec = GridLayout.spec(i % 3, 1f)
-                    rowSpec = GridLayout.spec(i / 3)
-                    setMargins(8, 8, 8, 8)
-                }
-                layoutParams = lp
-                setOnClickListener {
-                    when (k) {
-                        "⌫" -> { if (entered.isNotEmpty()) entered.deleteCharAt(entered.length - 1); updateDots() }
-                        "✓" -> {
-                            if (entered.toString() == AppLockPrefs.getPin(this@MainActivity)) {
-                                unlocked = true
-                                showMain()
-                            } else {
-                                status.text = "Senha incorreta"
-                                entered.clear()
-                                updateDots()
-                            }
-                        }
-                        else -> { if (entered.length < 6) entered.append(k); updateDots() }
-                    }
-                }
-            })
-        }
-        root.addView(numpad)
         showingPin = true
-        setContentView(root)
+        setContentView(pinScreen(
+            subtitle = "Digite sua senha",
+            initialStatus = " ",
+            initialStatusColor = cDanger
+        ) { pin, setStatus, clear ->
+            if (pin == AppLockPrefs.getPin(this)) {
+                unlocked = true
+                showMain()
+            } else {
+                setStatus("Senha incorreta", cDanger)
+                clear()
+            }
+        })
     }
 
     // ── Tela: definir PIN ─────────────────────────────────────────────────────
@@ -294,98 +213,127 @@ class MainActivity : Activity() {
         setContentView(buildPinScreen())
     }
 
-    private fun buildPinScreen(): View {
+    private fun buildPinScreen(): View = pinScreen(
+        subtitle = "Crie sua senha",
+        initialStatus = "Mínimo 4 dígitos — pressione ✓ para confirmar",
+        initialStatusColor = cSubtext
+    ) { pin, setStatus, _ ->
+        if (pin.length >= 4) {
+            AppLockPrefs.setPin(this, pin)
+            BackupManager.saveSnapshot(this)
+            checkPermissions()
+        } else {
+            setStatus("Mínimo 4 dígitos", cDanger)
+        }
+    }
+
+    // Tela de PIN compartilhada entre "criar senha" e "digitar senha" — layout
+    // estilo iOS: título, bolinhas de verdade (não caractere de texto), numpad
+    // circular com sombra suave e espaçamento em múltiplos de 8dp.
+    private fun pinScreen(
+        subtitle: String,
+        initialStatus: String,
+        initialStatusColor: Int,
+        onConfirm: (pin: String, setStatus: (String, Int) -> Unit, clear: () -> Unit) -> Unit
+    ): View {
         var entered = StringBuilder()
-        lateinit var dots: List<TextView>
+        lateinit var dots: List<View>
         lateinit var status: TextView
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(48, 80, 48, 48)
+            setPadding(dp(32), dp(72), dp(32), dp(40))
             setBackgroundColor(cBg)
         }
 
         root.addView(TextView(this).apply {
             text = "TBE"
-            textSize = 28f
-            setTextColor(cPrimary)
+            textSize = 30f
+            setTextColor(cText)
             gravity = Gravity.CENTER
             typeface = android.graphics.Typeface.DEFAULT_BOLD
+            letterSpacing = 0.02f
         })
         root.addView(spacer(8))
         root.addView(TextView(this).apply {
-            text = "Crie sua senha"
-            textSize = 16f
-            setTextColor(cText)
+            text = subtitle
+            textSize = 15f
+            setTextColor(cSubtext)
             gravity = Gravity.CENTER
         })
-        root.addView(spacer(8))
+        root.addView(spacer(16))
 
         status = TextView(this).apply {
-            text = "Mínimo 4 dígitos — pressione ✓ para confirmar"
+            text = initialStatus
             textSize = 12f
-            setTextColor(cSubtext)
+            setTextColor(initialStatusColor)
             gravity = Gravity.CENTER
         }
         root.addView(status)
         root.addView(spacer(32))
 
-        // Bolinhas
         val dotsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
-        val dotList = mutableListOf<TextView>()
-        repeat(6) {
-            val d = TextView(this).apply {
-                text = "○"; textSize = 22f
-                setTextColor(cBorder); setPadding(12, 0, 12, 0)
+        val dotSize = dp(14)
+        val dotList = (0 until 6).map {
+            View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dotSize, dotSize).apply {
+                    setMargins(dp(7), 0, dp(7), 0)
+                }
             }
-            dotList.add(d); dotsRow.addView(d)
         }
         dots = dotList
+        dotList.forEach { dotsRow.addView(it) }
         root.addView(dotsRow)
-        root.addView(spacer(40))
+        root.addView(spacer(48))
 
         fun updateDots() = dots.forEachIndexed { i, d ->
-            d.text = if (i < entered.length) "●" else "○"
-            d.setTextColor(if (i < entered.length) cPrimary else cBorder)
+            val filled = i < entered.length
+            d.background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                if (filled) {
+                    setColor(cPrimary)
+                } else {
+                    setColor(Color.TRANSPARENT)
+                    setStroke(dp(2), cBorder)
+                }
+            }
         }
+        updateDots()
 
-        // Numpad
         val numpad = GridLayout(this).apply { columnCount = 3; rowCount = 4 }
+        val btnSize = dp(70)
         listOf("1","2","3","4","5","6","7","8","9","✓","0","⌫").forEachIndexed { i, k ->
             numpad.addView(Button(this).apply {
-                text = k; textSize = 22f
-                setTextColor(if (k == "✓") Color.WHITE else cText)
-                background = rippleBg(
-                    when (k) {
-                        "✓" -> cPrimary
-                        "⌫" -> Color.parseColor("#2A2A2A")
-                        else -> cCard
-                    }, 16f
-                )
-                val lp = GridLayout.LayoutParams().apply {
-                    width = 0; height = 150
-                    columnSpec = GridLayout.spec(i % 3, 1f)
+                text = k
+                textSize = if (k == "⌫") 20f else 22f
+                setTextColor(when (k) { "✓" -> Color.WHITE; "⌫" -> cSubtext; else -> cText })
+                typeface = if (k == "✓" || k == "⌫") android.graphics.Typeface.DEFAULT
+                           else android.graphics.Typeface.DEFAULT_BOLD
+                stateListAnimator = null
+                background = ovalRippleBg(when (k) {
+                    "✓" -> cPrimary
+                    "⌫" -> Color.TRANSPARENT
+                    else -> cCard
+                })
+                if (k != "⌫") elevate(this, 1.5f)
+                layoutParams = GridLayout.LayoutParams().apply {
+                    width = btnSize; height = btnSize
+                    columnSpec = GridLayout.spec(i % 3)
                     rowSpec = GridLayout.spec(i / 3)
-                    setMargins(8, 8, 8, 8)
+                    setMargins(dp(12), dp(10), dp(12), dp(10))
                 }
-                layoutParams = lp
                 setOnClickListener {
                     when (k) {
                         "⌫" -> { if (entered.isNotEmpty()) entered.deleteCharAt(entered.length - 1); updateDots() }
-                        "✓" -> {
-                            if (entered.length >= 4) {
-                                AppLockPrefs.setPin(this@MainActivity, entered.toString())
-                                BackupManager.saveSnapshot(this@MainActivity)
-                                checkPermissions()
-                            } else {
-                                status.text = "Mínimo 4 dígitos"
-                                status.setTextColor(cDanger)
-                            }
-                        }
+                        "✓" -> onConfirm(
+                            entered.toString(),
+                            { msg, color -> status.text = msg; status.setTextColor(color) },
+                            { entered.clear(); updateDots() }
+                        )
                         else -> { if (entered.length < 6) entered.append(k); updateDots() }
                     }
                 }
@@ -1073,6 +1021,11 @@ class MainActivity : Activity() {
 
     // ── UI helpers ────────────────────────────────────────────────────────────
 
+    // Converte dp pra px — usado pra manter o espaçamento consistente em
+    // qualquer densidade de tela (antes vários paddings eram px fixos, o que
+    // fica espremido ou espaçado demais dependendo do aparelho).
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
     private fun roundedBg(color: Int, radiusDp: Float): GradientDrawable {
         val r = radiusDp * resources.displayMetrics.density
         return GradientDrawable().apply {
@@ -1080,6 +1033,11 @@ class MainActivity : Activity() {
             cornerRadius = r
             setColor(color)
         }
+    }
+
+    private fun ovalBg(color: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
     }
 
     // Mesma forma arredondada, mas com feedback de toque (ripple) — sem isso,
@@ -1092,8 +1050,16 @@ class MainActivity : Activity() {
         return RippleDrawable(rippleColor, shape, mask)
     }
 
-    private fun elevate(view: View, dp: Float = 3f) {
-        view.elevation = dp * resources.displayMetrics.density
+    // Versão circular do ripple — usada no numpad do PIN, estilo iOS.
+    private fun ovalRippleBg(color: Int): Drawable {
+        val shape = ovalBg(color)
+        val mask = ovalBg(Color.WHITE)
+        val rippleColor = ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
+        return RippleDrawable(rippleColor, shape, mask)
+    }
+
+    private fun elevate(view: View, dpValue: Float = 3f) {
+        view.elevation = dpValue * resources.displayMetrics.density
     }
 
     private fun formatRemaining(ms: Long): String {
