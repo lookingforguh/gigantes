@@ -175,6 +175,21 @@ object AppLockPrefs {
         return packageName in (browserPkgsCache ?: emptySet())
     }
 
+    // ── Configurações/Segurança/instalador (bloqueio automático em modo restrito) ──
+    // Sem isso, dava pra correr até o Configurações, desativar o Device Admin e
+    // desinstalar o TBE antes de qualquer tela de bloqueio aparecer. Com isso,
+    // abrir qualquer um desses já dispara o bloqueio e tranca a tela na hora,
+    // igual um app comum da lista.
+    private val systemConfigPackages = setOf(
+        "com.android.settings",
+        "com.miui.securitycenter",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.android.vending"
+    )
+
+    fun isSystemConfigPackage(packageName: String): Boolean = packageName in systemConfigPackages
+
     // ── Helpers ───────────────────────────────────────────────────────────────
 
     fun isLocked(ctx: Context, packageName: String): Boolean {
@@ -186,6 +201,10 @@ object AppLockPrefs {
         // Modo restrito bloqueia todo navegador automaticamente — sem isso seria
         // fácil contornar o bloqueio de um app abrindo a versão web dele.
         if (isRestrictedMode(ctx) && isBrowserPackage(ctx, packageName)) return true
+
+        // Modo restrito também bloqueia Configurações/Segurança/instalador —
+        // sem isso dava pra desativar o Device Admin e desinstalar o TBE.
+        if (isRestrictedMode(ctx) && isSystemConfigPackage(packageName)) return true
 
         val app = getLockedApp(ctx, packageName) ?: return false
         return when (app.blockType) {

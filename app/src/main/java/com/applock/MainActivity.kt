@@ -827,25 +827,47 @@ class MainActivity : Activity() {
         }
         timeSection.addView(sectionLabel("Limite diário"))
         timeSection.addView(spacer(12))
-        val timeGroup = RadioGroup(this)
-        listOf(15, 30, 60, 90, 120, 180).forEach { mins ->
-            timeGroup.addView(RadioButton(this).apply {
-                id = View.generateViewId()
-                text = if (mins < 60) "${mins} min"
-                       else "${mins / 60}h${if (mins % 60 > 0) " ${mins % 60}min" else ""}"
-                setTextColor(cText); textSize = 15f
-                tag = mins
-                isEnabled = !configLocked
-            })
+
+        val initialH = selectedMinutes / 60
+        val initialM = selectedMinutes % 60
+
+        val timeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val hoursInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(initialH.toString())
+            setTextColor(cText); textSize = 20f; gravity = Gravity.CENTER
+            background = roundedBg(cCard, 10f)
+            isEnabled = !configLocked
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0,0,8,0) }
         }
-        // Pré-seleciona o tempo atual se já existia, senão 30min (índice 1)
-        val timeOptions = listOf(15, 30, 60, 90, 120, 180)
-        val defaultIdx = timeOptions.indexOf(selectedMinutes).takeIf { it >= 0 } ?: 1
-        (timeGroup.getChildAt(defaultIdx) as? RadioButton)?.let { timeGroup.check(it.id) }
-        timeGroup.setOnCheckedChangeListener { group, checkedId ->
-            selectedMinutes = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 30
+        val minutesInput = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(initialM.toString())
+            setTextColor(cText); textSize = 20f; gravity = Gravity.CENTER
+            background = roundedBg(cCard, 10f)
+            isEnabled = !configLocked
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(8,0,0,0) }
         }
-        timeSection.addView(timeGroup)
+        timeRow.addView(hoursInput)
+        timeRow.addView(TextView(this).apply { text = "h"; setTextColor(cSubtext); setPadding(12,0,12,0) })
+        timeRow.addView(minutesInput)
+        timeRow.addView(TextView(this).apply { text = "min"; setTextColor(cSubtext); setPadding(12,0,0,0) })
+        timeSection.addView(timeRow)
+
+        fun readMinutes(): Int {
+            val h = hoursInput.text.toString().toIntOrNull() ?: 0
+            val m = minutesInput.text.toString().toIntOrNull() ?: 0
+            return (h * 60 + m).coerceAtLeast(1)
+        }
+        val timeWatcher = object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) { selectedMinutes = readMinutes() }
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+        }
+        hoursInput.addTextChangedListener(timeWatcher)
+        minutesInput.addTextChangedListener(timeWatcher)
+        selectedMinutes = readMinutes()
+
         inner.addView(timeSection)
 
         typeGroup.setOnCheckedChangeListener { _, checkedId ->
@@ -982,8 +1004,9 @@ class MainActivity : Activity() {
             })
             body.addView(spacer(8))
             body.addView(TextView(this).apply {
-                text = "Enquanto não vencer o prazo, os apps já configurados e todo navegador " +
-                    "ficam travados — sem exceção, sem opção de desligar antes da hora."
+                text = "Enquanto não vencer o prazo, os apps já configurados, todo navegador e o " +
+                    "Configurações/Segurança/Play Store ficam travados — sem exceção, sem opção " +
+                    "de desligar antes da hora."
                 textSize = 12f
                 setTextColor(cSubtext)
             })
@@ -991,28 +1014,36 @@ class MainActivity : Activity() {
             body.addView(TextView(this).apply {
                 text = "Escolha por quanto tempo travar a configuração atual. Depois de ativar, " +
                     "não dá mais pra mudar o tipo de bloqueio nem o tempo dos apps já configurados " +
-                    "— só pra adicionar apps novos — e todo navegador passa a ser bloqueado na " +
-                    "hora. Não tem como desligar antes do prazo acabar."
+                    "— só pra adicionar apps novos — e todo navegador, o Configurações, a Segurança " +
+                    "e a Play Store passam a ser bloqueados na hora (fecha a brecha de correr lá e " +
+                    "desinstalar). Não tem como desligar antes do prazo acabar — e mesmo assim, " +
+                    "Modo Seguro do Android ainda desativa qualquer app de terceiros, isso não tem " +
+                    "como fechar de dentro do app."
                 textSize = 12f
                 setTextColor(cSubtext)
             })
             body.addView(spacer(16))
 
-            val durationGroup = RadioGroup(this).apply { orientation = RadioGroup.VERTICAL }
-            var selectedDays = 3
-            listOf(1, 3, 7, 15, 30).forEach { days ->
-                durationGroup.addView(RadioButton(this).apply {
-                    id = View.generateViewId()
-                    text = if (days == 1) "1 dia" else "$days dias"
-                    setTextColor(cText); textSize = 15f
-                    tag = days
-                    isChecked = days == selectedDays
-                })
+            val durationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val daysInput = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setText("3")
+                setTextColor(cText); textSize = 20f; gravity = Gravity.CENTER
+                background = roundedBg(cCard, 10f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(0,0,8,0) }
             }
-            durationGroup.setOnCheckedChangeListener { group, checkedId ->
-                selectedDays = (group.findViewById<RadioButton>(checkedId)?.tag as? Int) ?: 3
+            val hoursInput = EditText(this).apply {
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setText("0")
+                setTextColor(cText); textSize = 20f; gravity = Gravity.CENTER
+                background = roundedBg(cCard, 10f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(8,0,0,0) }
             }
-            body.addView(durationGroup)
+            durationRow.addView(daysInput)
+            durationRow.addView(TextView(this).apply { text = "dias"; setTextColor(cSubtext); setPadding(12,0,12,0) })
+            durationRow.addView(hoursInput)
+            durationRow.addView(TextView(this).apply { text = "horas"; setTextColor(cSubtext); setPadding(12,0,0,0) })
+            body.addView(durationRow)
             body.addView(spacer(20))
 
             body.addView(Button(this).apply {
@@ -1022,7 +1053,14 @@ class MainActivity : Activity() {
                 background = rippleBg(cDanger, 12f)
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 130)
                 setOnClickListener {
-                    AppLockPrefs.activateRestrictedMode(this@MainActivity, selectedDays * 24L * 60 * 60 * 1000)
+                    val days = daysInput.text.toString().toLongOrNull() ?: 0
+                    val hours = hoursInput.text.toString().toLongOrNull() ?: 0
+                    val totalMs = (days * 24 + hours) * 60 * 60 * 1000L
+                    if (totalMs <= 0) {
+                        Toast.makeText(this@MainActivity, "Informe pelo menos 1 hora", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    AppLockPrefs.activateRestrictedMode(this@MainActivity, totalMs)
                     BackupManager.saveSnapshot(this@MainActivity)
                     showConfig()
                 }
