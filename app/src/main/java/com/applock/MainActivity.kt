@@ -215,7 +215,7 @@ class MainActivity : Activity() {
 
     private fun buildPinScreen(): View = pinScreen(
         subtitle = "Crie sua senha",
-        initialStatus = "Mínimo 4 dígitos — pressione ✓ para confirmar",
+        initialStatus = "Mínimo 4 caracteres",
         initialStatusColor = cSubtext
     ) { pin, setStatus, _ ->
         if (pin.length >= 4) {
@@ -223,22 +223,21 @@ class MainActivity : Activity() {
             BackupManager.saveSnapshot(this)
             checkPermissions()
         } else {
-            setStatus("Mínimo 4 dígitos", cDanger)
+            setStatus("Mínimo 4 caracteres", cDanger)
         }
     }
 
-    // Tela de PIN compartilhada entre "criar senha" e "digitar senha" — layout
-    // estilo iOS: título, bolinhas de verdade (não caractere de texto), numpad
-    // circular com sombra suave e espaçamento em múltiplos de 8dp.
+    // Tela de senha compartilhada entre "criar senha" e "digitar senha" — campo
+    // de texto livre com o teclado normal do Android (não PIN numérico), já
+    // que a senha pode ter letras, números e símbolos, sem limite de tamanho.
     private fun pinScreen(
         subtitle: String,
         initialStatus: String,
         initialStatusColor: Int,
         onConfirm: (pin: String, setStatus: (String, Int) -> Unit, clear: () -> Unit) -> Unit
     ): View {
-        var entered = StringBuilder()
-        lateinit var dots: List<View>
         lateinit var status: TextView
+        lateinit var input: EditText
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -262,7 +261,7 @@ class MainActivity : Activity() {
             setTextColor(cSubtext)
             gravity = Gravity.CENTER
         })
-        root.addView(spacer(16))
+        root.addView(spacer(32))
 
         status = TextView(this).apply {
             text = initialStatus
@@ -271,75 +270,54 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
         }
         root.addView(status)
-        root.addView(spacer(32))
+        root.addView(spacer(16))
 
-        val dotsRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                        android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = "Senha"
+            setHintTextColor(cSubtext)
+            setTextColor(cText)
+            textSize = 18f
             gravity = Gravity.CENTER
+            background = roundedBg(cCard, 14f)
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+            )
         }
-        val dotSize = dp(14)
-        val dotList = (0 until 6).map {
-            View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dotSize, dotSize).apply {
-                    setMargins(dp(7), 0, dp(7), 0)
-                }
-            }
-        }
-        dots = dotList
-        dotList.forEach { dotsRow.addView(it) }
-        root.addView(dotsRow)
-        root.addView(spacer(48))
+        root.addView(input)
+        root.addView(spacer(24))
 
-        fun updateDots() = dots.forEachIndexed { i, d ->
-            val filled = i < entered.length
-            d.background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                if (filled) {
-                    setColor(cPrimary)
-                } else {
-                    setColor(Color.TRANSPARENT)
-                    setStroke(dp(2), cBorder)
-                }
-            }
-        }
-        updateDots()
+        fun confirm() = onConfirm(
+            input.text.toString(),
+            { msg, color -> status.text = msg; status.setTextColor(color) },
+            { input.setText("") }
+        )
 
-        val numpad = GridLayout(this).apply { columnCount = 3; rowCount = 4 }
-        val btnSize = dp(70)
-        listOf("1","2","3","4","5","6","7","8","9","✓","0","⌫").forEachIndexed { i, k ->
-            numpad.addView(Button(this).apply {
-                text = k
-                textSize = if (k == "⌫") 20f else 22f
-                setTextColor(when (k) { "✓" -> Color.WHITE; "⌫" -> cSubtext; else -> cText })
-                typeface = if (k == "✓" || k == "⌫") android.graphics.Typeface.DEFAULT
-                           else android.graphics.Typeface.DEFAULT_BOLD
-                stateListAnimator = null
-                background = ovalRippleBg(when (k) {
-                    "✓" -> cPrimary
-                    "⌫" -> Color.TRANSPARENT
-                    else -> cCard
-                })
-                if (k != "⌫") elevate(this, 1.5f)
-                layoutParams = GridLayout.LayoutParams().apply {
-                    width = btnSize; height = btnSize
-                    columnSpec = GridLayout.spec(i % 3)
-                    rowSpec = GridLayout.spec(i / 3)
-                    setMargins(dp(12), dp(10), dp(12), dp(10))
-                }
-                setOnClickListener {
-                    when (k) {
-                        "⌫" -> { if (entered.isNotEmpty()) entered.deleteCharAt(entered.length - 1); updateDots() }
-                        "✓" -> onConfirm(
-                            entered.toString(),
-                            { msg, color -> status.text = msg; status.setTextColor(color) },
-                            { entered.clear(); updateDots() }
-                        )
-                        else -> { if (entered.length < 6) entered.append(k); updateDots() }
-                    }
-                }
-            })
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                confirm(); true
+            } else false
         }
-        root.addView(numpad)
+
+        root.addView(Button(this).apply {
+            text = "CONFIRMAR"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            background = rippleBg(cPrimary, 14f)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(52))
+            setOnClickListener { confirm() }
+        })
+
+        // Abre o teclado automaticamente, já que não existe mais numpad próprio.
+        input.requestFocus()
+        input.post {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            imm.showSoftInput(input, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+
         return root
     }
 
@@ -1035,11 +1013,6 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun ovalBg(color: Int): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
-    }
-
     // Mesma forma arredondada, mas com feedback de toque (ripple) — sem isso,
     // botão nenhum reage visualmente a um toque, o que é a maior causa de um
     // app feito na mão parecer cru.
@@ -1047,14 +1020,6 @@ class MainActivity : Activity() {
         val shape = roundedBg(color, radiusDp)
         val mask = roundedBg(Color.WHITE, radiusDp)
         val rippleColor = ColorStateList.valueOf(Color.parseColor("#40FFFFFF"))
-        return RippleDrawable(rippleColor, shape, mask)
-    }
-
-    // Versão circular do ripple — usada no numpad do PIN, estilo iOS.
-    private fun ovalRippleBg(color: Int): Drawable {
-        val shape = ovalBg(color)
-        val mask = ovalBg(Color.WHITE)
-        val rippleColor = ColorStateList.valueOf(Color.parseColor("#33FFFFFF"))
         return RippleDrawable(rippleColor, shape, mask)
     }
 
