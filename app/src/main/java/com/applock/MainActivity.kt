@@ -65,7 +65,6 @@ class MainActivity : Activity() {
         }
         when {
             !hasUsageStatsPermission()  -> askUsageStats()
-            !Settings.canDrawOverlays(this) -> askOverlay()
             !hasAccessibilityPermission() -> askAccessibility()
             !hasDeviceAdminPermission() -> askDeviceAdmin()
             !hasBatteryOptimizationExemption() -> askBatteryOptimization()
@@ -88,11 +87,6 @@ class MainActivity : Activity() {
     private fun askUsageStats() {
         Toast.makeText(this, "Ative o acesso ao uso de apps para o TBE", Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-    }
-
-    private fun askOverlay() {
-        Toast.makeText(this, "Permita exibir sobre outros apps", Toast.LENGTH_LONG).show()
-        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
     }
 
     // ── Acessibilidade (detecção instantânea de troca de app) ────────────────
