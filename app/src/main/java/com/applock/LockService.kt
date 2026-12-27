@@ -16,18 +16,14 @@ import java.util.*
 class LockService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
-    // A detecção instantânea agora é feita pelo AppLockAccessibilityService
-    // (evento do sistema, sem espera). Este loop fica como contador de tempo
-    // de uso e como rede de segurança caso a acessibilidade seja desativada,
-    // por isso o intervalo pode ser bem mais folgado.
     private val checkInterval = 3_000L
     private var lastForegroundApp = ""
-    private var appEnteredForegroundAt = 0L   // quando o app atual entrou em foreground
-    private var lastUsageCountedAt = 0L        // último momento em que contou +1min
+    private var appEnteredForegroundAt = 0L
+    private var lastUsageCountedAt = 0L
     private val usageCheckInterval = 60_000L
 
     private var lastDailyCheck = 0L
-    private val dailyCheckInterval = 30_000L // checa reset diário a cada 30s, não a cada 200ms
+    private val dailyCheckInterval = 30_000L
 
     private val checkRunnable = object : Runnable {
         override fun run() {
@@ -45,7 +41,6 @@ class LockService : Service() {
         super.onCreate()
         startForeground(NOTIF_ID, buildNotification())
         handler.post(checkRunnable)
-        // Agenda watchdog pra se relançar mesmo após forçar parada
         WatchdogReceiver.scheduleNext(this)
     }
 
@@ -65,12 +60,10 @@ class LockService : Service() {
         val now = System.currentTimeMillis()
 
         if (current != lastForegroundApp) {
-            // Novo app entrou em foreground — registra a chegada
             lastForegroundApp = current
             appEnteredForegroundAt = now
             lastUsageCountedAt = now
         } else {
-            // Mesmo app continua em foreground — conta minutos completos desde a última contagem
             val minutesPassed = ((now - lastUsageCountedAt) / usageCheckInterval).toInt()
             if (minutesPassed >= 1) {
                 AppLockPrefs.addUsageMinutes(this, current, minutesPassed)
@@ -78,8 +71,8 @@ class LockService : Service() {
             }
         }
 
-        if (AppLockPrefs.isLocked(this, current)) {
-            // Relança toda vez que detectar — cobre split screen e volta pelo recents
+        // Só bloqueia por aqui se o AccessibilityService NÃO estiver ativo
+        if (!AppLockAccessibilityService.isRunning && AppLockPrefs.isLocked(this, current)) {
             showLockScreen(current)
         }
     }
@@ -87,8 +80,6 @@ class LockService : Service() {
     private fun getForegroundApp(): String? {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        // Janela de 3s — mais curta captura melhor o app atual
-        // Janela de 30s — fallback se a de 3s vier vazia (MIUI/HyperOS tem delay)
         val short = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, now - 3_000, now)
             ?.filter { it.lastTimeUsed > 0 }
             ?.maxByOrNull { it.lastTimeUsed }
@@ -102,7 +93,6 @@ class LockService : Service() {
 
     private fun showLockScreen(packageName: String) {
         val intent = Intent(this, LockScreenActivity::class.java).apply {
-            // FLAG_ACTIVITY_SINGLE_TOP removido: permite relançar por cima no split screen
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("locked_package", packageName)
         }
