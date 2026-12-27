@@ -48,28 +48,20 @@ class MainActivity : Activity() {
     // ── Fluxo de permissões ───────────────────────────────────────────────────
 
     private fun checkPermissions() {
-        // Acesso a arquivos primeiro: é dele que depende checar se existe um
-        // backup pra restaurar — sem essa permissão nem dá pra enxergar o arquivo.
         if (!hasBackupPermission()) {
             askBackupPermission()
             return
         }
+        // Sempre começa zerado ao reinstalar (sem puxar backup antigo)
         if (!AppLockPrefs.hasPin(this)) {
-            if (BackupManager.hasBackup() && BackupManager.restoreFromBackup(this)) {
-                Toast.makeText(this, "Configuração anterior restaurada ✅", Toast.LENGTH_LONG).show()
-                // cai pro resto do fluxo (usage stats, overlay etc.) com o PIN já restaurado
-            } else {
-                showSetPin()
-                return
-            }
+            showSetPin()
+            return
         }
         when {
             !hasUsageStatsPermission()  -> askUsageStats()
             !hasAccessibilityPermission() -> askAccessibility()
             !hasDeviceAdminPermission() -> askDeviceAdmin()
             !hasBatteryOptimizationExemption() -> askBatteryOptimization()
-            // Em modo restrito não dá pra mexer em nada mesmo, então o PIN de
-            // entrada vira atrito sem função — pula direto pra tela principal.
             AppLockPrefs.isRestrictedMode(this) -> { unlocked = true; showMain() }
             else -> if (!showingPin) showUnlockPin()
         }
@@ -86,6 +78,7 @@ class MainActivity : Activity() {
 
     private fun askUsageStats() {
         Toast.makeText(this, "Ative o acesso ao uso de apps para o TBE", Toast.LENGTH_LONG).show()
+        AppLockAccessibilityService.allowSettingsTemporarily(25_000L)
         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
 
@@ -105,6 +98,7 @@ class MainActivity : Activity() {
             "Ative o TBE em Serviços de Acessibilidade para o bloqueio ser instantâneo",
             Toast.LENGTH_LONG
         ).show()
+        AppLockAccessibilityService.allowSettingsTemporarily(25_000L)
         startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
@@ -130,6 +124,7 @@ class MainActivity : Activity() {
                 "Isso impede que o TBE seja desinstalado sem antes desativar esta permissão."
             )
         }
+        AppLockAccessibilityService.allowSettingsTemporarily(25_000L)
         startActivity(intent)
     }
 
@@ -146,10 +141,11 @@ class MainActivity : Activity() {
             "Permita que o TBE ignore a otimização de bateria pra não ser encerrado",
             Toast.LENGTH_LONG
         ).show()
+        AppLockAccessibilityService.allowSettingsTemporarily(25_000L)
         startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
     }
 
-    // ── Acesso a arquivos (backup que sobrevive a desinstalar/reinstalar) ────
+    // ── Acesso a arquivos ─────────────────────────────────────────────────────
 
     private fun hasBackupPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -163,10 +159,11 @@ class MainActivity : Activity() {
     private fun askBackupPermission() {
         Toast.makeText(
             this,
-            "Permita acesso a todos os arquivos pro TBE conseguir voltar bloqueado se for reinstalado",
+            "Permita acesso a todos os arquivos para continuar",
             Toast.LENGTH_LONG
         ).show()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            AppLockAccessibilityService.allowSettingsTemporarily(25_000L)
             startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         } else {
             ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 7001)
