@@ -18,7 +18,6 @@ class AppLockAccessibilityService : AccessibilityService() {
         @Volatile
         var isRunning = false
 
-        // Exceção temporária para telas de permissão solicitadas pelo próprio app
         @Volatile
         var allowedSettingsUntil = 0L
 
@@ -34,7 +33,36 @@ class AppLockAccessibilityService : AccessibilityService() {
     private var forceStopStartedAt = 0L
     private var clickedFirstButton = false
 
+    // Controle para repetir o desligamento sem entrar em loop infinito
+    private var isShuttingDown = false
+    private var shutdownStartedAt = 0L
+    private val MAX_SHUTDOWN_ATTEMPT_MS = 8_000L // Tenta por no máximo 8 segundos
+
     private val handler = Handler(Looper.getMainLooper())
+
+    private val shutdownRetryRunnable = object : Runnable {
+        override fun run() {
+            if (!isShuttingDown) return
+
+            // Trava de segurança contra loop infinito (para após 8 segundos)
+            if (System.currentTimeMillis() - shutdownStartedAt > MAX_SHUTDOWN_ATTEMPT_MS) {
+                isShuttingDown = false
+                DeviceLockHelper.lockScreenNow(this@AppLockAccessibilityService) // Plano B: trava a tela na hora
+                return
+            }
+
+            // Garante que o menu de desligamento está aberto e faz o gesto de arrastar
+            performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
+            handler.postDelayed({
+                if (isShuttingDown) {
+                    performSwipeUpToShutdown()
+                }
+            }, 400)
+
+            // Agenda a próxima verificação caso o usuário tenha burlado passando o dedo
+            handler.postDelayed(this, 1100)
+        }
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -44,10 +72,16 @@ class AppLockAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         isRunning = false
+        isShuttingDown = false
+        handler.removeCallbacksAndMessages(null)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
+
+        // Se estiver no meio do processo de desligamento, ignora outros eventos
+        // (o shutdownRetryRunnable já está cuidando de forçar o desligamento)
+        if (isShuttingDown) return
 
         // 1. Fluxo automático de "Forçar parada"
         if (packageToForceStop != null) {
@@ -77,21 +111,29 @@ class AppLockAccessibilityService : AccessibilityService() {
     private fun tryLock(pkg: String?): Boolean {
         if (pkg == null) return false
         if (pkg == packageName) return false
+        if (pkg == "com.android.systemui") return false
 
-        // Libera o acesso às Configurações se o próprio app acabou de pedir uma permissão
-        if (System.currentTimeMillis() < allowedSettingsUntil &&
-            (pkg == "com.android.settings" || pkg == "com.miui.securitycenter")
-        ) {
+        val isSettingsApp = (pkg == "com.android.settings" || pkg == "com.miui.securitycenter")
+
+        // Libera o acesso às Configurações apenas se o próprio app pediu permissão recentemente
+        if (isSettingsApp && System.currentTimeMillis() < allowedSettingsUntil) {
             return false
         }
 
-        if (pkg == "com.android.systemui" || pkg == "com.android.settings" || pkg == "com.miui.securitycenter") return false
+        // Verifica se o app (incluindo Configurações) está marcado como bloqueado
         if (!AppLockPrefs.isLocked(this, pkg)) return false
 
         val now = System.currentTimeMillis()
         if (pkg == lastShownPackage && now - lastShownAt < 2000) return false
         lastShownPackage = pkg
         lastShownAt = now
+
+        // Se o app bloqueado for as próprias Configurações, não dá para abrir os detalhes
+        // das Configurações para forçar parada nela mesma. Expulsa direto e desliga!
+        if (isSettingsApp) {
+            finishAndShutdown(pkg)
+            return true
+        }
 
         packageToForceStop = pkg
         forceStopStartedAt = now
@@ -154,21 +196,18 @@ class AppLockAccessibilityService : AccessibilityService() {
         }
         startActivity(intent)
 
-        // Abre o menu de desligamento do sistema e desliza para desligar
-        handler.postDelayed({
-            performGlobalAction(GLOBAL_ACTION_POWER_DIALOG)
-
-            handler.postDelayed({
-                performSwipeUpToShutdown()
-            }, 500)
-        }, 150)
+        // Inicia o ciclo controlado de desligamento (repete se o usuário burlar, mas para após 8s)
+        isShuttingDown = true
+        shutdownStartedAt = System.currentTimeMillis()
+        handler.removeCallbacks(shutdownRetryRunnable)
+        handler.postDelayed(shutdownRetryRunnable, 200)
     }
 
     private fun performSwipeUpToShutdown() {
         val metrics = resources.displayMetrics
         val centerX = metrics.widthPixels / 2f
-        val startY = metrics.heightPixels * 0.50f
-        val endY = metrics.heightPixels * 0.25f
+        val startY = metrics.heightPixels * 0.55f
+        val endY = metrics.heightPixels * 0.20f
 
         val swipePath = Path().apply {
             moveTo(centerX, startY)
@@ -176,11 +215,13 @@ class AppLockAccessibilityService : AccessibilityService() {
         }
 
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(swipePath, 0, 300))
+            .addStroke(GestureDescription.StrokeDescription(swipePath, 0, 250))
             .build()
 
         dispatchGesture(gesture, null, null)
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        isShuttingDown = false
+    }
 }
